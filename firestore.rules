@@ -1,0 +1,305 @@
+rules_version = '2';
+
+// ===============================================================
+// DevWeave — Cloud Firestore Security Rules
+// ===============================================================
+// Architecture Overview:
+// - Client browsers use Firebase Authentication ONLY (Email/Password + GitHub
+//   OAuth) and exchange verified ID tokens for an HttpOnly session cookie via
+//   Next.js Route Handlers (/api/auth/session).
+// - All Firestore reads across shared resources and ALL Firestore writes are
+//   executed server-side via the Firebase Admin SDK (firebase-admin), which
+//   bypasses security rules after server-side session verification, Zod input
+//   validation, atomic transactions, and privacy filtering (toPublicAuthor).
+// - Direct client SDK access to Firestore is locked down to prevent:
+//   1. PII & privacy leaks (email addresses and hideIdentity-masked identities).
+//   2. Client-side tampering with XP, coins, levels, PR verification counts,
+//      GitHub identity bindings, and idempotent reward ledgers.
+// ===============================================================
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: profiles
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - id: string (required, immutable, == uid) - User UID
+//   - email: string (required, email format, <= 320 chars, PII) - Account email
+//   - displayName: string (required, 2..50 chars) - Public display name
+//   - avatarUrl: string | null (optional/nullable, valid http(s) URL, <= 500 chars)
+//   - bio: string | null (optional/nullable, <= 240 chars)
+//   - skills: list<string> (required, <= 20 items) - Technical skills
+//   - interests: list<string> (required, <= 14 items) - Community topic interests
+//   - experienceLevel: string (required, enum: BEGINNER | INTERMEDIATE | ADVANCED)
+//   - onboardingCompleted: bool (required)
+//   - githubId: string | null (nullable, server-managed from Auth token)
+//   - githubUsername: string | null (nullable, <= 60 chars)
+//   - showGithub: bool (required) - Whether to display GitHub handle publicly
+//   - hideIdentity: bool (required) - Masks public author view via toPublicAuthor
+//   - showCoins: bool (required) - Whether to display coin balance on profile
+//   - xp: int (required, >= 0, server-managed) - Experience points
+//   - level: string (required, server-managed) - Contributor level tier
+//   - coins: int (required, >= 0, server-managed) - Hint/reward coin balance
+//   - prsRaisedCount: int (required, >= 0, server-managed)
+//   - prsMergedCount: int (required, >= 0, server-managed)
+//   - successfulContributionsCount: int (required, >= 0, server-managed)
+//   - createdAt: string (required, immutable, ISO 8601 timestamp string)
+//   - updatedAt: string (required, ISO 8601 timestamp string)
+//
+// Server-Only Collections (strictly backend-managed):
+// - rewardLedger/{id}: id, userId, eventType, xpDelta, coinDelta, idempotencyKey, createdAt
+// - trackedPullRequests/{id}: id, userId, githubPrId, repoFullName, prNumber, prUrl, status, createdAt, updatedAt
+// - unlockedHints/{id}: id, userId, repoFullName, issueNumber, hintIndex, content, coinCost, createdAt
+// - issueAssessments/{id}: id, repoFullName, issueNumber, difficultyScore, summary, requiredSkills, createdAt
+// - cachedRepoContexts/{id}: id, repoFullName, readme, contributing, treeSnapshot, fetchedAt, expiresAt
+//
+// Server-Mediated Community, Help & Social Collections (privacy-filtered via toPublicAuthor):
+// - communities/{id}: id, slug, name, description, topics, languages, memberCount, createdAt
+// - communityPosts/{id}: id, communityId, authorId, type, title, body, tags, createdAt, updatedAt
+// - communityComments/{id}: id, postId, communityId, authorId, body, isAccepted, createdAt
+// - communityMembers/{id}: id, communityId, userId, role, joinedAt
+// - communityOpportunities/{id}: id, communityId, title, repoFullName, url, difficulty, createdAt
+// - communityResources/{id}: id, communityId, title, url, provider, description, createdAt
+// - helpPosts/{id}: id, authorId, repoFullName, issueNumber, issueUrl, title, description, triedSoFar, helpType, resolved, createdAt, updatedAt
+// - helpComments/{id}: id, helpPostId, authorId, body, isHelpful, createdAt
+// - follows/{id}: id, followerId, followingId, createdAt
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated via Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document by UID path parameter
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the document via stored uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify UID field has not been spoofed on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional/nullable string length bounds
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate URL format (must start with https:// or http://)
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 320 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS)
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // Validate non-negative integer
+    function isNonNegativeInt(val) {
+      return val is int && val >= 0;
+    }
+
+    // Validate list type and maximum size
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Schema validator for profiles/{uid} documents (enforced server-side;
+    // retained as a canonical schema guard if direct client updates are ever
+    // introduced in the future for non-privileged fields).
+    function isValidProfile(data, uid) {
+      return data.keys().hasOnly([
+          'id', 'email', 'displayName', 'avatarUrl', 'bio',
+          'skills', 'interests', 'experienceLevel', 'onboardingCompleted',
+          'githubId', 'githubUsername', 'showGithub', 'hideIdentity',
+          'showCoins', 'xp', 'level', 'coins', 'prsRaisedCount',
+          'prsMergedCount', 'successfulContributionsCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'email', 'displayName', 'skills', 'interests',
+          'experienceLevel', 'onboardingCompleted', 'showGithub',
+          'hideIdentity', 'showCoins', 'xp', 'level', 'coins',
+          'prsRaisedCount', 'prsMergedCount', 'successfulContributionsCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == uid &&
+        isValidEmail(data.email) &&
+        data.displayName is string &&
+        data.displayName.size() >= 2 && data.displayName.size() <= 50 &&
+        (data.avatarUrl == null || isValidUrl(data.avatarUrl)) &&
+        (data.bio == null || (data.bio is string && data.bio.size() <= 240)) &&
+        isValidList(data.skills, 20) &&
+        isValidList(data.interests, 14) &&
+        data.experienceLevel in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] &&
+        data.onboardingCompleted is bool &&
+        (data.githubId == null || (data.githubId is string && data.githubId.size() <= 64)) &&
+        (data.githubUsername == null || (data.githubUsername is string && data.githubUsername.size() <= 60)) &&
+        data.showGithub is bool &&
+        data.hideIdentity is bool &&
+        data.showCoins is bool &&
+        isNonNegativeInt(data.xp) &&
+        data.level is string && data.level.size() >= 1 && data.level.size() <= 40 &&
+        isNonNegativeInt(data.coins) &&
+        isNonNegativeInt(data.prsRaisedCount) &&
+        isNonNegativeInt(data.prsMergedCount) &&
+        isNonNegativeInt(data.successfulContributionsCount) &&
+        isValidDateString(data.createdAt) &&
+        isValidDateString(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Contributor Profiles
+    // - Only the authenticated profile owner may read their own document via `get`.
+    // - `list` is denied to prevent user enumeration and PII scraping.
+    // - All client writes are denied: profile creation, onboarding, privacy
+    //   settings, GitHub linking, XP, coins, level, and PR counts are mutated
+    //   exclusively server-side via firebase-admin transactions.
+    match /profiles/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // 2. Strictly Server-Only Collections
+    // - Managed exclusively by Next.js server routes/services via firebase-admin
+    //   for idempotent rewards, GitHub PR verification, coin-gated hints, and
+    //   API/AI caching.
+    match /rewardLedger/{id} {
+      allow read, write: if false;
+    }
+
+    match /trackedPullRequests/{id} {
+      allow read, write: if false;
+    }
+
+    match /unlockedHints/{id} {
+      allow read, write: if false;
+    }
+
+    match /issueAssessments/{id} {
+      allow read, write: if false;
+    }
+
+    match /cachedRepoContexts/{id} {
+      allow read, write: if false;
+    }
+
+    // 3. Server-Mediated Community, Help & Social Collections
+    // - Direct client reads and writes are locked down because Next.js Server
+    //   Components and Route Handlers perform all validation, membership/follow
+    //   integrity checks, XP/coin rewards, and `hideIdentity` masking via
+    //   `toPublicAuthor` using firebase-admin. Allowing direct client reads on
+    //   authorId-bearing documents would bypass `hideIdentity` anonymity, and
+    //   allowing direct client writes would enable spam, impersonation, or
+    //   XP/coin tampering.
+    match /communities/{id} {
+      allow read, write: if false;
+    }
+
+    match /communityPosts/{id} {
+      allow read, write: if false;
+    }
+
+    match /communityComments/{id} {
+      allow read, write: if false;
+    }
+
+    match /communityMembers/{id} {
+      allow read, write: if false;
+    }
+
+    match /communityOpportunities/{id} {
+      allow read, write: if false;
+    }
+
+    match /communityResources/{id} {
+      allow read, write: if false;
+    }
+
+    match /helpPosts/{id} {
+      allow read, write: if false;
+    }
+
+    match /helpComments/{id} {
+      allow read, write: if false;
+    }
+
+    match /follows/{id} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Default-Deny Fallback (all unspecified collections & subcollections)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
