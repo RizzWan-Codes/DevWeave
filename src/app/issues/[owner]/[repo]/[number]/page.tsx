@@ -16,6 +16,8 @@ import {
 } from "@/lib/ai/intelligence";
 import { ensureFirstFreeHint } from "@/lib/ai/hints";
 import { matchBootDevCourses } from "@/lib/learning/bootdev";
+import { listHelpPosts } from "@/lib/help";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 
 interface IssuePageProps {
   params: Promise<{
@@ -71,9 +73,14 @@ async function IssueDetailContent({ params }: IssuePageProps) {
       })
     : null;
 
-  const unlockedHints = profile
-    ? await ensureFirstFreeHint(profile, issueData)
-    : [];
+  const [unlockedHints, initialHelpPosts, initialTrackedPrs] = await Promise.all([
+    profile ? ensureFirstFreeHint(profile, issueData) : Promise.resolve([]),
+    listHelpPosts({
+      repoFullName: issueData.repoFullName,
+      issueNumber: issueData.number,
+    }),
+    profile ? listUserTrackedPullRequests(profile.id) : Promise.resolve([]),
+  ]);
 
   const content = (
     <div className="space-y-5">
@@ -93,6 +100,9 @@ async function IssueDetailContent({ params }: IssuePageProps) {
         communityRationale={communityRationale}
         initialHints={unlockedHints}
         initialCoins={profile?.coins ?? null}
+        initialHelpPosts={initialHelpPosts}
+        initialTrackedPrs={initialTrackedPrs}
+        githubUsername={profile?.githubUsername ?? null}
       />
     </div>
   );

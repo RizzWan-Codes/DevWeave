@@ -28,6 +28,9 @@ import type {
 } from "@/lib/ai/intelligence";
 import type { UnlockedHintItem } from "@/lib/ai/hints";
 import type { BootDevRecommendation } from "@/lib/learning/bootdev";
+import type { HelpPostView } from "@/lib/help-types";
+import type { TrackedPullRequestDoc } from "@/lib/github/verify-pr";
+import { PrVerifierPanel } from "@/components/PrVerifierPanel";
 import { REWARD_RULES } from "@/lib/gamification";
 
 interface IssueWorkspaceClientProps {
@@ -39,6 +42,9 @@ interface IssueWorkspaceClientProps {
   communityRationale: string | null;
   initialHints: UnlockedHintItem[];
   initialCoins: number | null;
+  initialHelpPosts?: HelpPostView[];
+  initialTrackedPrs?: TrackedPullRequestDoc[];
+  githubUsername?: string | null;
 }
 
 const WORKFLOW_STEPS = [
@@ -66,6 +72,9 @@ export function IssueWorkspaceClient({
   communityRationale,
   initialHints,
   initialCoins,
+  initialHelpPosts = [],
+  initialTrackedPrs = [],
+  githubUsername = null,
 }: IssueWorkspaceClientProps) {
   const router = useRouter();
   const [checkedSteps, setCheckedSteps] = React.useState<number[]>([]);
@@ -691,19 +700,90 @@ export function IssueWorkspaceClient({
             )}
           </section>
 
-          {/* Phase 5 Ready Preview */}
-          <div className="bento-card bento-tone-cobalt p-5">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
-              Phase 5 · Peer Support &amp; PR Verification
-            </span>
-            <p className="mt-2 font-display text-base font-semibold text-ink">
-              Issue-Specific Help Thread
-            </p>
-            <p className="mt-1 text-xs text-ink-secondary">
-              Post what you&apos;ve tried on this exact issue to collaborate with
-              peers and verify merged PR rewards in Phase 5.
-            </p>
-          </div>
+          {/* Issue-Specific Peer Help Forum */}
+          <section className="bento-card bento-tone-cobalt p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
+                  Peer Help Forum · {issue.repoFullName} #{issue.number}
+                </span>
+                <h2 className="mt-1 font-display text-lg font-semibold text-ink">
+                  Issue Troubleshooting Threads ({initialHelpPosts.length})
+                </h2>
+              </div>
+              <Link
+                href={`/help?repo=${encodeURIComponent(issue.repoFullName)}&issue=${issue.number}&title=${encodeURIComponent(issue.title)}&url=${encodeURIComponent(issue.htmlUrl)}&new=1`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-[#06110e] transition-opacity hover:opacity-90"
+              >
+                Ask Peers for Help
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            {initialHelpPosts.length === 0 ? (
+              <p className="text-xs text-ink-secondary">
+                No troubleshooting threads opened for this issue yet. If you hit
+                a test, build, or navigation blocker, post what you&apos;ve
+                tried so fellow contributors can help.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {initialHelpPosts.map((thread) => (
+                  <Link
+                    key={thread.id}
+                    href={`/help/${thread.id}`}
+                    className="block rounded-xl border border-border-strong/70 bg-bg/65 p-3.5 transition-colors hover:border-[#4f8ef7]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-semibold text-[#8cb8ff]">
+                        {thread.helpType}
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        {thread.commentCount}{" "}
+                        {thread.commentCount === 1 ? "reply" : "replies"}
+                        {thread.hasHelpfulAnswer ? " · Helpful Answer" : ""}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs font-semibold text-ink line-clamp-2 break-words">
+                      {thread.title}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* PR Verification for This Issue */}
+          {isAuthenticated ? (
+            <PrVerifierPanel
+              initialPullRequests={initialTrackedPrs.filter(
+                (pr) =>
+                  pr.repoFullName.toLowerCase() ===
+                  issue.repoFullName.toLowerCase()
+              )}
+              githubUsername={githubUsername}
+              defaultIssueUrl={issue.htmlUrl}
+              title={`Submit & Verify PR for ${issue.repoFullName}`}
+            />
+          ) : (
+            <div className="bento-card p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-ink">
+                  PR Verification &amp; Rewards
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Sign in and link GitHub to verify your PR against this issue
+                  and earn XP + coins.
+                </p>
+              </div>
+              <Link
+                href={`/login?next=/issues/${issue.repoFullName}/${issue.number}`}
+                className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-[#06110e]"
+              >
+                Sign In
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Right 4 Cols */}

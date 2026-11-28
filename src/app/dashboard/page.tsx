@@ -12,10 +12,12 @@ import {
 import { TickMeter } from "@/components/TickMeter";
 import { JoinCommunityButton } from "@/components/JoinCommunityButton";
 import { FollowButton } from "@/components/FollowButton";
+import { PrVerifierPanel } from "@/components/PrVerifierPanel";
 import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { buildPersonalizedRecommendations } from "@/lib/catalog";
 import { getNextLevelProgress } from "@/lib/gamification";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 import {
   listCommunitiesWithStats,
   listDiscoverableContributors,
@@ -32,10 +34,12 @@ async function DashboardWorkspace() {
     redirect("/onboarding");
   }
 
-  const [communities, discoverableContributors] = await Promise.all([
-    listCommunitiesWithStats(profile.id),
-    listDiscoverableContributors(profile.id),
-  ]);
+  const [communities, discoverableContributors, trackedPullRequests] =
+    await Promise.all([
+      listCommunitiesWithStats(profile.id),
+      listDiscoverableContributors(profile.id),
+      listUserTrackedPullRequests(profile.id),
+    ]);
 
   const joinedCommunities = communities.filter((c) => c.isJoined);
   const recommendations = buildPersonalizedRecommendations({
@@ -300,6 +304,11 @@ async function DashboardWorkspace() {
               ))}
             </div>
           </section>
+
+          <PrVerifierPanel
+            initialPullRequests={trackedPullRequests}
+            githubUsername={profile.githubUsername}
+          />
         </div>
 
         {/* Right 5 Columns: Contributors to Follow + Boot.dev */}

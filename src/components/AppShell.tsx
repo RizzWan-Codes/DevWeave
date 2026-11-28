@@ -84,6 +84,13 @@ export function AppShell({
       activeBg: "bg-accent-warm/12 border-accent-warm/40 text-ink",
     },
     {
+      label: "Help Forum",
+      href: "/help",
+      icon: MessageSquareText,
+      accentClass: "text-[#4f8ef7]",
+      activeBg: "bg-[#4f8ef7]/12 border-[#4f8ef7]/40 text-ink",
+    },
+    {
       label: "My Profile",
       href: `/u/${user.id}`,
       icon: User,
@@ -104,10 +111,6 @@ export function AppShell({
       accentClass: "text-ink-secondary",
       activeBg: "bg-surface-elevated border-border-strong text-ink",
     },
-  ];
-
-  const upcomingItems = [
-    { label: "Help Forum", phase: "Phase 5", icon: MessageSquareText },
   ];
 
   const initials = user.displayName
@@ -197,32 +200,6 @@ export function AppShell({
             );
           })}
         </nav>
-
-        {/* Upcoming Phases Preview */}
-        <div className="mt-5 border-t border-border pt-4">
-          <p className="mb-2 px-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-            Upcoming Modules
-          </p>
-          <div className="space-y-1">
-            {upcomingItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.label}
-                  className="flex items-center justify-between rounded-xl px-3 py-2 text-xs text-ink-muted"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
-                  </span>
-                  <span className="rounded-md border border-border bg-bg px-1.5 py-0.5 font-mono text-[9px] uppercase">
-                    {item.phase}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
       {/* Bottom Coins Card + Sign Out */}

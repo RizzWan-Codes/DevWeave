@@ -31,6 +31,9 @@ export function Navbar({
           <Link href="/discover" className="transition-colors hover:text-ink">
             Discover
           </Link>
+          <Link href="/help" className="transition-colors hover:text-ink">
+            Help Forum
+          </Link>
           <Link href="/#features" className="transition-colors hover:text-ink">
             Features
           </Link>

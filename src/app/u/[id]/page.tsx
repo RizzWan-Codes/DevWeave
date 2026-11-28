@@ -13,6 +13,7 @@ import { AppShell } from "@/components/AppShell";
 import { Navbar } from "@/components/Navbar";
 import { GitHubIcon } from "@/components/GitHubIcon";
 import { FollowButton } from "@/components/FollowButton";
+import { PrVerifierPanel } from "@/components/PrVerifierPanel";
 import { TickMeter } from "@/components/TickMeter";
 import {
   GrowthSparkEmblem,
@@ -22,6 +23,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { getContributorProfileView } from "@/lib/communities";
 import { getNextLevelProgress } from "@/lib/gamification";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 
 interface ProfilePageProps {
   params: Promise<{ id: string }>;
@@ -38,6 +40,10 @@ async function ProfileContent({ params }: ProfilePageProps) {
   if (!data) {
     notFound();
   }
+
+  const trackedPullRequests = !data.isHiddenToViewer
+    ? await listUserTrackedPullRequests(id)
+    : [];
 
   const levelProgress = getNextLevelProgress(data.xp);
   const initials = data.displayName
@@ -285,6 +291,21 @@ async function ProfileContent({ params }: ProfilePageProps) {
                 </div>
               )}
             </section>
+
+            <PrVerifierPanel
+              initialPullRequests={trackedPullRequests}
+              githubUsername={
+                viewerProfile?.id === id
+                  ? viewerProfile.githubUsername
+                  : data.githubUsername
+              }
+              canEdit={data.isOwnProfile}
+              title={
+                data.isOwnProfile
+                  ? "Verified Pull Requests & Rewards"
+                  : "Verified Pull Requests"
+              }
+            />
           </div>
 
           {/* Followers / Following + Recent Community Posts */}
