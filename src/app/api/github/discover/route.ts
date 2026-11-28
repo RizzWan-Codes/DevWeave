@@ -4,6 +4,7 @@ import {
   discoverGitHubOrgsAndRepos,
   searchGitHubIssues,
 } from "@/lib/github/discovery";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const QuerySchema = z.object({
   tab: z.enum(["issues", "repos"]).default("issues"),
@@ -23,6 +24,12 @@ const QuerySchema = z.object({
 });
 
 export async function GET(request: Request) {
+  const limited = enforceRateLimit(request, {
+    scope: "github_discover",
+    ...RATE_LIMIT_PRESETS.githubDiscover,
+  });
+  if (limited) return limited;
+
   const { searchParams } = new URL(request.url);
   const raw = Object.fromEntries(searchParams.entries());
   const parsed = QuerySchema.safeParse(raw);

@@ -7,6 +7,7 @@ import {
   type SessionUser,
 } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const SessionSchema = z.object({
   idToken: z.string().min(20),
@@ -14,6 +15,12 @@ const SessionSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, {
+    scope: "auth_session",
+    ...RATE_LIMIT_PRESETS.auth,
+  });
+  if (limited) return limited;
+
   const adminAuth = getAdminAuth();
   if (!adminAuth) {
     return NextResponse.json(

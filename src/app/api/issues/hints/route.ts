@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { getGitHubIssueDetail } from "@/lib/github/discovery";
 import { unlockPaidHint } from "@/lib/ai/hints";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const UnlockHintSchema = z.object({
   owner: z.string().trim().min(1).max(80),
@@ -17,6 +18,13 @@ export async function POST(request: Request) {
   if (!sessionUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "issue_hints",
+    userId: sessionUser.uid,
+    ...RATE_LIMIT_PRESETS.ai,
+  });
+  if (limited) return limited;
 
   const profile = await ensureProfileForAuthUser(sessionUser);
   if (!profile) {

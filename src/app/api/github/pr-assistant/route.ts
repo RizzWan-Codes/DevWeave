@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { generateStructuredAi } from "@/lib/ai/providers";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const PrAssistantSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -39,6 +40,13 @@ export async function POST(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "pr_assistant",
+    userId: user.uid,
+    ...RATE_LIMIT_PRESETS.ai,
+  });
+  if (limited) return limited;
 
   const raw = await request.json().catch(() => null);
   const parsed = PrAssistantSchema.safeParse(raw);

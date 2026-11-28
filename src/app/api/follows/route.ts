@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const FollowSchema = z.object({
   targetUserId: z.string().trim().min(1).max(120),
@@ -13,6 +14,13 @@ export async function POST(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "follows",
+    userId: user.uid,
+    ...RATE_LIMIT_PRESETS.communityWrite,
+  });
+  if (limited) return limited;
 
   const db = getAdminDb();
   if (!db) {

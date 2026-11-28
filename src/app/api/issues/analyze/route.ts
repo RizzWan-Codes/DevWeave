@@ -10,6 +10,7 @@ import {
 } from "@/lib/ai/intelligence";
 import { ensureFirstFreeHint } from "@/lib/ai/hints";
 import { matchBootDevCourses } from "@/lib/learning/bootdev";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const AnalyzeSchema = z.object({
   owner: z.string().trim().min(1).max(80),
@@ -18,6 +19,14 @@ const AnalyzeSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const sessionUser = await getSessionUser();
+  const limited = enforceRateLimit(request, {
+    scope: "issue_analyze",
+    userId: sessionUser?.uid ?? null,
+    ...RATE_LIMIT_PRESETS.ai,
+  });
+  if (limited) return limited;
+
   const body = await request.json().catch(() => null);
   const parsed = AnalyzeSchema.safeParse(body);
   if (!parsed.success) {
@@ -25,10 +34,7 @@ export async function POST(request: Request) {
   }
 
   const { owner, repo, number } = parsed.data;
-  const [issue, sessionUser] = await Promise.all([
-    getGitHubIssueDetail(owner, repo, number),
-    getSessionUser(),
-  ]);
+  const issue = await getGitHubIssueDetail(owner, repo, number);
 
   if (!issue) {
     return NextResponse.json({ error: "Issue not found" }, { status: 404 });

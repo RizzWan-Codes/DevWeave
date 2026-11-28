@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { toPublicAuthor } from "@/lib/privacy";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const CommentSchema = z.object({
   postId: z.string().trim().min(1).max(120),
@@ -16,6 +17,13 @@ export async function POST(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "community_comment",
+    userId: user.uid,
+    ...RATE_LIMIT_PRESETS.communityWrite,
+  });
+  if (limited) return limited;
 
   const db = getAdminDb();
   if (!db) {

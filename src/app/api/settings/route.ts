@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ensureProfileForAuthUser } from "@/lib/profile";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const SettingsSchema = z.object({
   displayName: z
@@ -21,6 +22,13 @@ export async function PATCH(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "settings",
+    userId: user.uid,
+    ...RATE_LIMIT_PRESETS.communityWrite,
+  });
+  if (limited) return limited;
 
   const db = getAdminDb();
   if (!db) {

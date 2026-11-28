@@ -5,6 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { ensureProfileForAuthUser, type UserProfile } from "@/lib/profile";
 import { getLevelForXp, REWARD_RULES } from "@/lib/gamification";
 import { INTEREST_AREAS } from "@/lib/catalog";
+import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const OnboardingSchema = z.object({
   displayName: z
@@ -27,6 +28,13 @@ export async function POST(request: Request) {
   if (!sessionUser) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const limited = enforceRateLimit(request, {
+    scope: "onboarding",
+    userId: sessionUser.uid,
+    ...RATE_LIMIT_PRESETS.communityWrite,
+  });
+  if (limited) return limited;
 
   const db = getAdminDb();
   if (!db) {
