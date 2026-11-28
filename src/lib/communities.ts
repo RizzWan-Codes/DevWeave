@@ -92,105 +92,6 @@ export interface CommunityWorkspaceData {
 
 const COMMUNITY_ACCENTS = ["#4f8ef7", "#39b98a", "#b8e62e", "#e59a54"];
 
-const SEED_MENTORS: UserProfile[] = [
-  {
-    id: "seed_mentor_maya",
-    email: "maya.mentor@devweave.local",
-    displayName: "Maya Lin",
-    avatarUrl: null,
-    bio: "Python maintainer & pytest mentor helping first-time contributors navigate test suites.",
-    skills: ["Python", "FastAPI", "PyTorch", "Git & GitHub"],
-    interests: ["Python", "AI & ML", "Data Science"],
-    experienceLevel: "ADVANCED",
-    onboardingCompleted: true,
-    githubId: "seed-maya",
-    githubUsername: "mayalin-oss",
-    showGithub: true,
-    hideIdentity: false,
-    showCoins: false,
-    xp: 1240,
-    level: "Experienced Contributor",
-    coins: 190,
-    prsRaisedCount: 23,
-    prsMergedCount: 19,
-    successfulContributionsCount: 19,
-    createdAt: "2026-10-12T10:00:00.000Z",
-    updatedAt: "2026-11-20T10:00:00.000Z",
-  },
-  {
-    id: "seed_mentor_arjun",
-    email: "arjun.mentor@devweave.local",
-    displayName: "Arjun Rao",
-    avatarUrl: null,
-    bio: "TypeScript & Next.js builder focused on web accessibility and clean component APIs.",
-    skills: ["TypeScript", "Next.js", "React", "Node.js", "Git & GitHub"],
-    interests: ["Web Development", "JavaScript & TypeScript", "UI/UX & Design"],
-    experienceLevel: "ADVANCED",
-    onboardingCompleted: true,
-    githubId: "seed-arjun",
-    githubUsername: "arjunrao-dev",
-    showGithub: true,
-    hideIdentity: false,
-    showCoins: true,
-    xp: 860,
-    level: "Growing Contributor",
-    coins: 140,
-    prsRaisedCount: 18,
-    prsMergedCount: 14,
-    successfulContributionsCount: 14,
-    createdAt: "2026-10-18T10:00:00.000Z",
-    updatedAt: "2026-11-21T10:00:00.000Z",
-  },
-  {
-    id: "seed_mentor_sofia",
-    email: "sofia.mentor@devweave.local",
-    displayName: "Sofia Alvarez",
-    avatarUrl: null,
-    bio: "Systems & DSA enthusiast guiding newcomers through C++ builds and algorithm benchmarks.",
-    skills: ["C++", "C", "Python", "Git & GitHub"],
-    interests: ["Data Structures & Algorithms", "C & C++", "Open-Source Beginners"],
-    experienceLevel: "INTERMEDIATE",
-    onboardingCompleted: true,
-    githubId: "seed-sofia",
-    githubUsername: "sofia-builds",
-    showGithub: true,
-    hideIdentity: false,
-    showCoins: true,
-    xp: 520,
-    level: "Growing Contributor",
-    coins: 95,
-    prsRaisedCount: 12,
-    prsMergedCount: 9,
-    successfulContributionsCount: 9,
-    createdAt: "2026-10-25T10:00:00.000Z",
-    updatedAt: "2026-11-22T10:00:00.000Z",
-  },
-  {
-    id: "seed_mentor_devon",
-    email: "devon.mentor@devweave.local",
-    displayName: "Devon Brooks",
-    avatarUrl: null,
-    bio: "AppSec engineer reviewing sanitization fixes, Docker setups, and CLI security tooling.",
-    skills: ["Go", "Python", "Docker", "Rust", "Git & GitHub"],
-    interests: ["Cybersecurity", "Cloud & DevOps", "Open-Source Beginners"],
-    experienceLevel: "ADVANCED",
-    onboardingCompleted: true,
-    githubId: "seed-devon",
-    githubUsername: "devonsec",
-    showGithub: true,
-    hideIdentity: false,
-    showCoins: false,
-    xp: 1090,
-    level: "Experienced Contributor",
-    coins: 165,
-    prsRaisedCount: 20,
-    prsMergedCount: 16,
-    successfulContributionsCount: 16,
-    createdAt: "2026-10-28T10:00:00.000Z",
-    updatedAt: "2026-11-23T10:00:00.000Z",
-  },
-];
-
 const SEED_OPPORTUNITIES: Array<Omit<CommunityOpportunityDoc, "id">> = [
   {
     communityId: "python",
@@ -330,189 +231,90 @@ export async function ensureCommunitiesSeeded(): Promise<void> {
   if (!db) return;
 
   const metaRef = db.collection("communities").doc("_seed_v1");
-  const metaSnap = await metaRef.get();
-  if (metaSnap.exists) return;
+  const cleanupRef = db.collection("communities").doc("_cleanup_mentors_v2");
+  const [metaSnap, cleanupSnap] = await Promise.all([
+    metaRef.get(),
+    cleanupRef.get(),
+  ]);
 
-  const batch = db.batch();
-  const now = new Date().toISOString();
+  if (!metaSnap.exists) {
+    const batch = db.batch();
+    const now = new Date().toISOString();
 
-  // 1. Seed 14 communities
-  INTEREST_AREAS.forEach((area, idx) => {
-    const docRef = db.collection("communities").doc(area.slug);
-    const community: CommunityDoc = {
-      id: area.slug,
-      slug: area.slug,
-      name: area.name,
-      tagline: area.tagline,
-      description: `${area.tagline} Share learning updates, ask technical questions, discover relevant open-source repositories, and connect with peers working across ${area.technologies.join(", ")}.`,
-      topic: area.topic,
-      technologies: [...area.technologies],
-      accentHex: COMMUNITY_ACCENTS[idx % COMMUNITY_ACCENTS.length],
-      createdAt: now,
-    };
-    batch.set(docRef, community, { merge: true });
-  });
+    INTEREST_AREAS.forEach((area, idx) => {
+      const docRef = db.collection("communities").doc(area.slug);
+      const community: CommunityDoc = {
+        id: area.slug,
+        slug: area.slug,
+        name: area.name,
+        tagline: area.tagline,
+        description: `${area.tagline} Share learning updates, ask technical questions, discover relevant open-source repositories, and connect with peers working across ${area.technologies.join(", ")}.`,
+        topic: area.topic,
+        technologies: [...area.technologies],
+        accentHex: COMMUNITY_ACCENTS[idx % COMMUNITY_ACCENTS.length],
+        createdAt: now,
+      };
+      batch.set(docRef, community, { merge: true });
+    });
 
-  // 2. Seed mentor profiles (idempotent)
-  for (const mentor of SEED_MENTORS) {
-    batch.set(db.collection("profiles").doc(mentor.id), mentor, { merge: true });
-  }
-
-  // 3. Seed memberships for mentors
-  const mentorCommunities: Array<[string, string[]]> = [
-    ["seed_mentor_maya", ["python", "ai-ml", "data-science", "open-source-beginners"]],
-    ["seed_mentor_arjun", ["web-dev", "js-ts", "ui-ux", "open-source-beginners"]],
-    ["seed_mentor_sofia", ["dsa", "cpp", "python", "open-source-beginners"]],
-    ["seed_mentor_devon", ["cybersecurity", "cloud-devops", "python"]],
-  ];
-
-  for (const [uid, slugs] of mentorCommunities) {
-    for (const slug of slugs) {
-      const memberId = `${uid}_${slug}`;
+    SEED_OPPORTUNITIES.forEach((opp, idx) => {
+      const id = `seed_opp_${idx + 1}`;
       batch.set(
-        db.collection("communityMembers").doc(memberId),
-        {
-          id: memberId,
-          userId: uid,
-          communityId: slug,
-          joinedAt: now,
-        },
+        db.collection("communityOpportunities").doc(id),
+        { id, ...opp },
         { merge: true }
       );
+    });
+
+    SEED_RESOURCES.forEach((res, idx) => {
+      const id = `seed_res_${idx + 1}`;
+      batch.set(
+        db.collection("communityResources").doc(id),
+        { id, ...res },
+        { merge: true }
+      );
+    });
+
+    batch.set(metaRef, { seededAt: now, version: 1 });
+    await batch.commit();
+  }
+
+  // One-time cleanup removing hardcoded mentor profiles/posts from earlier seed
+  if (!cleanupSnap.exists) {
+    const batch = db.batch();
+    const seedMentorIds = [
+      "seed_mentor_maya",
+      "seed_mentor_arjun",
+      "seed_mentor_sofia",
+      "seed_mentor_devon",
+    ];
+
+    for (const mid of seedMentorIds) {
+      batch.delete(db.collection("profiles").doc(mid));
+      const memberSnap = await db
+        .collection("communityMembers")
+        .where("userId", "==", mid)
+        .get();
+      memberSnap.docs.forEach((d) => batch.delete(d.ref));
     }
+
+    const seedPostIds = [
+      "seed_post_python_1",
+      "seed_post_python_2",
+      "seed_post_aiml_1",
+      "seed_post_web_1",
+      "seed_post_web_2",
+      "seed_post_dsa_1",
+      "seed_post_sec_1",
+      "seed_post_beg_1",
+    ];
+    for (const pid of seedPostIds) {
+      batch.delete(db.collection("communityPosts").doc(pid));
+    }
+    batch.delete(db.collection("communityComments").doc("seed_comment_python_1"));
+    batch.set(cleanupRef, { cleanedAt: new Date().toISOString() });
+    await batch.commit();
   }
-
-  // 4. Seed starter discussions & Q&A
-  const starterPosts: Array<{
-    id: string;
-    communityId: string;
-    authorId: string;
-    type: CommunityPostType;
-    title: string;
-    body: string;
-    helpfulCount: number;
-  }> = [
-    {
-      id: "seed_post_python_1",
-      communityId: "python",
-      authorId: "seed_mentor_maya",
-      type: "DISCUSSION",
-      title: "How to read an unfamiliar Python repo in 15 minutes",
-      body: "Start with pyproject.toml to see dependencies and test commands, then inspect the tests/ folder before diving into core modules. Tests usually show real expected inputs and edge cases much faster than reading source files top to bottom.",
-      helpfulCount: 14,
-    },
-    {
-      id: "seed_post_python_2",
-      communityId: "python",
-      authorId: "seed_mentor_sofia",
-      type: "QUESTION",
-      title: "Best way to run a single pytest file without triggering the whole suite?",
-      body: "When contributing to larger Python repositories, running all tests takes several minutes. What flags do maintainers prefer while iterating locally?",
-      helpfulCount: 9,
-    },
-    {
-      id: "seed_post_aiml_1",
-      communityId: "ai-ml",
-      authorId: "seed_mentor_maya",
-      type: "RESOURCE",
-      title: "Checklist before opening your first ML evaluation PR",
-      body: "Always note your Python version, deterministic random seeds used in test assertions, and whether GPU or CPU execution was tested. Small reproducibility notes save maintainers huge review time.",
-      helpfulCount: 11,
-    },
-    {
-      id: "seed_post_web_1",
-      communityId: "web-dev",
-      authorId: "seed_mentor_arjun",
-      type: "SHOWCASE",
-      title: "Keyboard accessibility audit pattern for modal dialogs",
-      body: "Sharing a lightweight checklist we used on recent UI PRs: Escape key dismissal, focus trapping inside the dialog, and aria-labelledby pointing to the modal title.",
-      helpfulCount: 12,
-    },
-    {
-      id: "seed_post_web_2",
-      communityId: "web-dev",
-      authorId: "seed_mentor_arjun",
-      type: "QUESTION",
-      title: "How do you decide between Server and Client Components in Next.js App Router?",
-      body: "Looking for practical rules of thumb when helping beginners split interactive forms from data-fetching pages.",
-      helpfulCount: 8,
-    },
-    {
-      id: "seed_post_dsa_1",
-      communityId: "dsa",
-      authorId: "seed_mentor_sofia",
-      type: "DISCUSSION",
-      title: "Writing readable edge-case unit tests for graph & tree algorithms",
-      body: "Beyond the happy path, always test empty inputs, single-node graphs, disconnected components, and cycle handling.",
-      helpfulCount: 7,
-    },
-    {
-      id: "seed_post_sec_1",
-      communityId: "cybersecurity",
-      authorId: "seed_mentor_devon",
-      type: "ANNOUNCEMENT",
-      title: "Welcome to Cybersecurity — responsible disclosure & AppSec basics",
-      body: "Use this space to discuss defensive coding patterns, static analysis rules, input validation, and open-source security documentation.",
-      helpfulCount: 10,
-    },
-    {
-      id: "seed_post_beg_1",
-      communityId: "open-source-beginners",
-      authorId: "seed_mentor_sofia",
-      type: "DISCUSSION",
-      title: "First PR checklist: fork, feature branch, small commit, clear summary",
-      body: "Never feel embarrassed to ask why a test fails or what a repository convention means. Keep PRs focused on one issue and link the issue number in your description.",
-      helpfulCount: 16,
-    },
-  ];
-
-  for (const post of starterPosts) {
-    batch.set(
-      db.collection("communityPosts").doc(post.id),
-      {
-        ...post,
-        createdAt: now,
-        updatedAt: now,
-      },
-      { merge: true }
-    );
-  }
-
-  batch.set(
-    db.collection("communityComments").doc("seed_comment_python_1"),
-    {
-      id: "seed_comment_python_1",
-      postId: "seed_post_python_2",
-      authorId: "seed_mentor_maya",
-      parentId: null,
-      body: "Run `pytest tests/test_target.py -k test_name -v` to isolate one test case while iterating, then run the full relevant module suite before committing.",
-      helpfulCount: 7,
-      createdAt: now,
-    },
-    { merge: true }
-  );
-
-  // 5. Seed opportunities & learning resources
-  SEED_OPPORTUNITIES.forEach((opp, idx) => {
-    const id = `seed_opp_${idx + 1}`;
-    batch.set(
-      db.collection("communityOpportunities").doc(id),
-      { id, ...opp },
-      { merge: true }
-    );
-  });
-
-  SEED_RESOURCES.forEach((res, idx) => {
-    const id = `seed_res_${idx + 1}`;
-    batch.set(
-      db.collection("communityResources").doc(id),
-      { id, ...res },
-      { merge: true }
-    );
-  });
-
-  batch.set(metaRef, { seededAt: now, version: 1 });
-  await batch.commit();
 }
 
 async function fetchProfilesMap(
@@ -556,6 +358,10 @@ function profileToPublicAuthor(
     hideIdentity: profile.hideIdentity,
     level: profile.level,
   });
+}
+
+function isRealCommunityMetaDoc(id: string): boolean {
+  return id !== "_seed_v1" && id !== "_cleanup_mentors_v2";
 }
 
 export async function listCommunitiesWithStats(
@@ -611,7 +417,7 @@ export async function listCommunitiesWithStats(
   );
 
   return communitiesSnap.docs
-    .filter((doc) => doc.id !== "_seed_v1")
+    .filter((doc) => isRealCommunityMetaDoc(doc.id))
     .map((doc) => {
       const c = doc.data() as CommunityDoc;
       return {
@@ -636,8 +442,12 @@ export async function getCommunityWorkspace(
 
   await ensureCommunitiesSeeded();
 
+  if (!isRealCommunityMetaDoc(slug)) {
+    return null;
+  }
+
   const communitySnap = await db.collection("communities").doc(slug).get();
-  if (!communitySnap.exists || slug === "_seed_v1") {
+  if (!communitySnap.exists) {
     return null;
   }
   const community = communitySnap.data() as CommunityDoc;
@@ -671,7 +481,6 @@ export async function getCommunityWorkspace(
   const commentAuthorIds: string[] = [];
 
   if (postIds.length > 0) {
-    // Query comments in batches of up to 30 postIds
     for (let i = 0; i < postIds.length; i += 30) {
       const chunk = postIds.slice(i, i + 30);
       const commentSnap = await db
@@ -851,7 +660,7 @@ export async function getContributorProfileView(
 
   const communityMap = new Map<string, CommunityDoc>();
   for (const doc of communitiesSnap.docs) {
-    if (doc.id !== "_seed_v1") {
+    if (isRealCommunityMetaDoc(doc.id)) {
       communityMap.set(doc.id, doc.data() as CommunityDoc);
     }
   }
@@ -969,7 +778,13 @@ export async function listDiscoverableContributors(viewerUid?: string | null) {
 
   return profilesSnap.docs
     .map((d) => d.data() as UserProfile)
-    .filter((p) => p.id !== viewerUid && !p.hideIdentity)
+    .filter(
+      (p) =>
+        p.id !== viewerUid &&
+        !p.id.startsWith("seed_") &&
+        !p.hideIdentity &&
+        p.onboardingCompleted
+    )
     .slice(0, 6)
     .map((p) => ({
       id: p.id,

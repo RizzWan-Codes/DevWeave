@@ -314,49 +314,56 @@ async function DashboardWorkspace() {
               </span>
             </div>
             <p className="mt-1 text-xs text-ink-muted">
-              Connect with builders sharing guides and reviewing approaches.
+              Connect with real builders sharing guides and helping peers.
             </p>
 
             <div className="mt-4 space-y-3">
-              {discoverableContributors.map((person) => (
-                <div
-                  key={person.id}
-                  className="rounded-xl border border-border bg-surface-subtle p-4 flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <Link
-                      href={person.author.profileHref ?? "#"}
-                      className="font-display text-sm font-semibold text-ink hover:text-accent"
-                    >
-                      {person.author.displayName}
-                    </Link>
-                    <p className="mt-0.5 font-mono text-[10px] text-accent-emerald">
-                      {person.author.level} · {person.prsMergedCount} merged PRs
-                    </p>
-                    {person.bio && (
-                      <p className="mt-1.5 text-xs text-ink-secondary line-clamp-2">
-                        {person.bio}
-                      </p>
-                    )}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {person.skills.map((skill) => (
-                        <span
-                          key={skill}
-                          className="rounded border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-muted"
-                        >
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <FollowButton
-                    targetUserId={person.id}
-                    initialFollowing={person.isFollowing}
-                    isAuthenticated
-                    compact
-                  />
+              {discoverableContributors.length === 0 ? (
+                <div className="rounded-xl border border-border bg-surface-subtle p-4 text-xs text-ink-secondary">
+                  No other public contributors yet. Once fellow developers sign
+                  up with public profiles, they will appear here to follow.
                 </div>
-              ))}
+              ) : (
+                discoverableContributors.map((person) => (
+                  <div
+                    key={person.id}
+                    className="rounded-xl border border-border bg-surface-subtle p-4 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <Link
+                        href={person.author.profileHref ?? "#"}
+                        className="font-display text-sm font-semibold text-ink hover:text-accent"
+                      >
+                        {person.author.displayName}
+                      </Link>
+                      <p className="mt-0.5 font-mono text-[10px] text-accent-emerald">
+                        {person.author.level} · {person.prsMergedCount} merged PRs
+                      </p>
+                      {person.bio && (
+                        <p className="mt-1.5 text-xs text-ink-secondary line-clamp-2">
+                          {person.bio}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {person.skills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-muted"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <FollowButton
+                      targetUserId={person.id}
+                      initialFollowing={person.isFollowing}
+                      isAuthenticated
+                      compact
+                    />
+                  </div>
+                ))
+              )}
             </div>
           </section>
 
