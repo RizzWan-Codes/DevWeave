@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local utilities
+scripts/win-helper.ps1
+*.pdf
 
 # vercel
 .vercel
