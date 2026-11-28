@@ -1,26 +1,134 @@
 @import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import "../styles/theme.css";
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--theme-bg);
+  --color-surface: var(--theme-surface);
+  --color-surface-elevated: var(--theme-surface-elevated);
+  --color-surface-subtle: var(--theme-surface-subtle);
+  --color-border: var(--theme-border);
+  --color-border-strong: var(--theme-border-strong);
+  --color-ink: var(--theme-ink);
+  --color-ink-secondary: var(--theme-ink-secondary);
+  --color-ink-muted: var(--theme-ink-muted);
+  --color-accent: var(--theme-accent);
+  --color-accent-ink: var(--theme-accent-ink);
+  --color-accent-warm: var(--theme-accent-warm);
+  --color-accent-emerald: var(--theme-accent-emerald);
+  --color-accent-rose: var(--theme-accent-rose);
+
+  --font-display: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-arimo), ui-sans-serif, system-ui, sans-serif;
+  --font-label: var(--font-arimo), ui-sans-serif, system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  border-color: var(--theme-border);
+}
+
+html {
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: var(--theme-accent);
+  color: var(--theme-accent-ink);
+}
+
+/* Bento surface treatments (all derived dynamically from theme variables) */
+.bento-card {
+  background-color: var(--theme-surface);
+  border: 1px solid var(--theme-border);
+  border-radius: 1.125rem;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.bento-card:hover {
+  border-color: var(--theme-border-strong);
+}
+
+/* Brutalist architectural surface & offset hard-edge utilities */
+.brutal-box {
+  background-color: var(--theme-surface);
+  border: 1.5px solid var(--theme-border-strong);
+  border-radius: 0.875rem;
+}
+
+.brutal-btn {
+  border-radius: 0.625rem;
+  box-shadow: 4px 4px 0 0 var(--theme-border-strong);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.brutal-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 0 var(--theme-ink);
+}
+
+.brutal-card-accent {
+  background-color: var(--theme-surface-subtle);
+  border: 1.5px solid var(--theme-border-strong);
+  border-radius: 1rem;
+  box-shadow: 5px 5px 0 0 var(--theme-border);
+}
+
+.bento-tone-lime {
+  background: radial-gradient(
+      120% 100% at 15% 0%,
+      color-mix(in srgb, var(--theme-accent) 44%, transparent),
+      color-mix(in srgb, var(--theme-accent) 12%, var(--theme-surface)) 60%,
+      var(--theme-surface) 100%
+    );
+  border-color: color-mix(in srgb, var(--theme-accent) 42%, var(--theme-border));
+}
+
+.bento-tone-warm {
+  background: radial-gradient(
+      120% 100% at 15% 0%,
+      color-mix(in srgb, var(--theme-accent-warm) 36%, transparent),
+      color-mix(in srgb, var(--theme-accent-warm) 10%, var(--theme-surface)) 62%,
+      var(--theme-surface) 100%
+    );
+  border-color: color-mix(in srgb, var(--theme-accent-warm) 38%, var(--theme-border));
+}
+
+.bento-tone-emerald {
+  background: radial-gradient(
+      120% 100% at 15% 0%,
+      color-mix(in srgb, var(--theme-accent-emerald) 34%, transparent),
+      color-mix(in srgb, var(--theme-accent-emerald) 10%, var(--theme-surface)) 62%,
+      var(--theme-surface) 100%
+    );
+  border-color: color-mix(in srgb, var(--theme-accent-emerald) 36%, var(--theme-border));
+}
+
+.bento-tone-cobalt {
+  background: radial-gradient(
+      120% 100% at 15% 0%,
+      color-mix(in srgb, #4f8ef7 34%, transparent),
+      color-mix(in srgb, #4f8ef7 10%, var(--theme-surface)) 62%,
+      var(--theme-surface) 100%
+    );
+  border-color: color-mix(in srgb, #4f8ef7 36%, var(--theme-border));
+}
+
+.swiss-grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--theme-border) 42%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--theme-border) 42%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

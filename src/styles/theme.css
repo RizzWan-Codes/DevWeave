@@ -1,0 +1,29 @@
+/* ============================================================================
+   DevWeave Theme Palette
+   Change ONLY the values in :root below to re-theme the entire application.
+   Minimalist-brutalist obsidian + bone + acid-lime / ochre / emerald system.
+   ============================================================================ */
+
+:root {
+  /* Canvas & Bento Surfaces */
+  --theme-bg: #070809;
+  --theme-surface: #111215;
+  --theme-surface-elevated: #181a20;
+  --theme-surface-subtle: #0c0d10;
+
+  /* Swiss Hairline Borders */
+  --theme-border: #23262d;
+  --theme-border-strong: #363b46;
+
+  /* Typography Ink */
+  --theme-ink: #f4f4f0;
+  --theme-ink-secondary: #b4b8c2;
+  --theme-ink-muted: #7b808c;
+
+  /* Primary & Supporting Accents (zero purple/violet) */
+  --theme-accent: #b8e62e;          /* Acid Lime: primary CTAs, live indicators, tick meters */
+  --theme-accent-ink: #070904;      /* High-contrast text on primary accent */
+  --theme-accent-warm: #e59a54;     /* Warm Ochre: community highlights & difficulty bands */
+  --theme-accent-emerald: #39b98a;  /* Sage Emerald: verified contributions & growth */
+  --theme-accent-rose: #d95d74;     /* Muted Rose: alerts & errors */
+}
