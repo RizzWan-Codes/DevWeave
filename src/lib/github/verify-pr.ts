@@ -12,17 +12,28 @@ export type PullRequestReviewState =
   | "REVIEWED"
   | "PENDING_REVIEW";
 
+export interface LinkedPrIssue {
+  repoFullName: string;
+  number: number;
+  url: string;
+  title?: string | null;
+}
+
 export interface TrackedPullRequestDoc {
   id: string;
   userId: string;
   githubPrId: string;
+  orgLogin?: string;
   repoFullName: string;
   prNumber: number;
   prTitle: string;
   prUrl: string;
   issueUrl: string | null;
+  linkedIssues?: LinkedPrIssue[];
   status: PullRequestStatus;
   reviewState?: PullRequestReviewState;
+  approvedBy?: string[];
+  reviewedBy?: string[];
   mergedBy?: string | null;
   mergedAt?: string | null;
   lastVerifiedAt: string;
@@ -86,31 +97,113 @@ export function parsePullRequestUrl(prUrl: string): {
   };
 }
 
-function deriveReviewState(
+function parseIssueUrl(issueUrl: string): {
+  repoFullName: string;
+  number: number;
+  url: string;
+} | null {
+  const match = issueUrl
+    .trim()
+    .match(
+      /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/issues\/(\d+)(?:[/?#].*)?$/i
+    );
+  if (!match) return null;
+  const num = Number.parseInt(match[3], 10);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const repoFullName = `${match[1]}/${match[2]}`;
+  return {
+    repoFullName,
+    number: num,
+    url: `https://github.com/${repoFullName}/issues/${num}`,
+  };
+}
+
+function extractLinkedIssueRefs(
+  body: string | null | undefined,
+  defaultRepoFullName: string,
+  explicitIssueUrl?: string | null
+): Array<{ repoFullName: string; number: number; url: string }> {
+  const found = new Map<string, { repoFullName: string; number: number; url: string }>();
+
+  const addRef = (repoFullName: string, number: number) => {
+    if (!Number.isFinite(number) || number <= 0) return;
+    const key = `${repoFullName.toLowerCase()}#${number}`;
+    if (!found.has(key)) {
+      found.set(key, {
+        repoFullName,
+        number,
+        url: `https://github.com/${repoFullName}/issues/${number}`,
+      });
+    }
+  };
+
+  if (explicitIssueUrl) {
+    const parsed = parseIssueUrl(explicitIssueUrl);
+    if (parsed) {
+      addRef(parsed.repoFullName, parsed.number);
+    }
+  }
+
+  if (body) {
+    // Full GitHub issue URLs mentioned in PR body
+    const urlRegex =
+      /https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)/gi;
+    for (const m of body.matchAll(urlRegex)) {
+      const num = Number.parseInt(m[2], 10);
+      addRef(m[1], num);
+    }
+
+    // Closing keywords like "Fixes #123", "Closes owner/repo#45", "Resolves #7"
+    const keywordRegex =
+      /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|ref(?:erence)?s?)\s+(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/gi;
+    for (const m of body.matchAll(keywordRegex)) {
+      const repo = m[1] ? m[1] : defaultRepoFullName;
+      const num = Number.parseInt(m[2], 10);
+      addRef(repo, num);
+    }
+  }
+
+  return Array.from(found.values()).slice(0, 5);
+}
+
+function deriveReviewDetails(
   reviews: Array<{ user?: { login?: string | null } | null; state?: string }>,
   prAuthorLogin: string | null
-): PullRequestReviewState {
-  const latestByReviewer = new Map<string, string>();
+): {
+  reviewState: PullRequestReviewState;
+  approvedBy: string[];
+  reviewedBy: string[];
+} {
+  const latestByReviewer = new Map<string, { login: string; state: string }>();
   for (const review of reviews) {
-    const reviewer = review.user?.login?.toLowerCase() ?? null;
-    if (!reviewer || (prAuthorLogin && reviewer === prAuthorLogin)) {
+    const login = review.user?.login ?? null;
+    const key = login?.toLowerCase() ?? null;
+    if (!key || !login || (prAuthorLogin && key === prAuthorLogin)) {
       continue;
     }
     const state = (review.state ?? "").toUpperCase();
     if (state === "DISMISSED") {
-      latestByReviewer.delete(reviewer);
+      latestByReviewer.delete(key);
       continue;
     }
     if (state === "APPROVED" || state === "CHANGES_REQUESTED" || state === "COMMENTED") {
-      latestByReviewer.set(reviewer, state);
+      latestByReviewer.set(key, { login, state });
     }
   }
 
-  const states = Array.from(latestByReviewer.values());
-  if (states.includes("APPROVED")) return "APPROVED";
-  if (states.includes("CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
-  if (states.length > 0) return "REVIEWED";
-  return "PENDING_REVIEW";
+  const entries = Array.from(latestByReviewer.values());
+  const approvedBy = entries
+    .filter((e) => e.state === "APPROVED")
+    .map((e) => e.login);
+  const reviewedBy = entries.map((e) => e.login);
+  const states = entries.map((e) => e.state);
+
+  let reviewState: PullRequestReviewState = "PENDING_REVIEW";
+  if (states.includes("APPROVED")) reviewState = "APPROVED";
+  else if (states.includes("CHANGES_REQUESTED")) reviewState = "CHANGES_REQUESTED";
+  else if (states.length > 0) reviewState = "REVIEWED";
+
+  return { reviewState, approvedBy, reviewedBy };
 }
 
 export async function listUserTrackedPullRequests(
@@ -217,13 +310,54 @@ export async function verifyAndTrackPullRequest(
     );
   }
 
+  const canonicalRepo =
+    prData.base?.repo?.full_name ?? `${parsedUrl.owner}/${parsedUrl.repo}`;
+  const orgLogin =
+    prData.base?.repo?.owner?.login ?? parsedUrl.owner;
+
+  const rawIssueRefs = extractLinkedIssueRefs(
+    prData.body,
+    canonicalRepo,
+    issueUrl
+  );
+
+  // Best-effort resolve up to 3 linked issue titles
+  const linkedIssues: LinkedPrIssue[] = await Promise.all(
+    rawIssueRefs.slice(0, 3).map(async (ref) => {
+      const [refOwner, refRepo] = ref.repoFullName.split("/");
+      try {
+        const { data: iss } = await octokit.rest.issues.get({
+          owner: refOwner,
+          repo: refRepo,
+          issue_number: ref.number,
+        });
+        return {
+          repoFullName: ref.repoFullName,
+          number: ref.number,
+          url: ref.url,
+          title: iss.title ?? null,
+        };
+      } catch {
+        return {
+          repoFullName: ref.repoFullName,
+          number: ref.number,
+          url: ref.url,
+          title: null,
+        };
+      }
+    })
+  );
+
   const status: PullRequestStatus = prData.merged
     ? "MERGED"
     : prData.state === "closed"
       ? "CLOSED_UNMERGED"
       : "OPEN";
 
-  const reviewState = deriveReviewState(reviewsData, prAuthorLogin);
+  const { reviewState, approvedBy, reviewedBy } = deriveReviewDetails(
+    reviewsData,
+    prAuthorLogin
+  );
 
   const githubPrId = String(prData.id);
   const prDocRef = db.collection("trackedPullRequests").doc(githubPrId);
@@ -270,7 +404,7 @@ export async function verifyAndTrackPullRequest(
         idempotencyKey: submitLedgerId,
         metadata: {
           githubPrId,
-          repoFullName: `${parsedUrl.owner}/${parsedUrl.repo}`,
+          repoFullName: canonicalRepo,
           prNumber: prData.number,
         },
         createdAt: now,
@@ -291,7 +425,7 @@ export async function verifyAndTrackPullRequest(
         idempotencyKey: mergeLedgerId,
         metadata: {
           githubPrId,
-          repoFullName: `${parsedUrl.owner}/${parsedUrl.repo}`,
+          repoFullName: canonicalRepo,
           prNumber: prData.number,
         },
         createdAt: now,
@@ -313,21 +447,28 @@ export async function verifyAndTrackPullRequest(
       updatedAt: now,
     });
 
+    const existingIssueUrl = existingPrSnap.exists
+      ? (existingPrSnap.data() as TrackedPullRequestDoc).issueUrl
+      : null;
+
+    const resolvedIssueUrl =
+      issueUrl ?? existingIssueUrl ?? linkedIssues[0]?.url ?? null;
+
     const prRecord: TrackedPullRequestDoc = {
       id: githubPrId,
       userId,
       githubPrId,
-      repoFullName: `${parsedUrl.owner}/${parsedUrl.repo}`,
+      orgLogin,
+      repoFullName: canonicalRepo,
       prNumber: prData.number,
       prTitle: prData.title,
       prUrl: prData.html_url,
-      issueUrl:
-        issueUrl ??
-        (existingPrSnap.exists
-          ? (existingPrSnap.data() as TrackedPullRequestDoc).issueUrl
-          : null),
+      issueUrl: resolvedIssueUrl,
+      linkedIssues,
       status,
       reviewState,
+      approvedBy,
+      reviewedBy,
       mergedBy: prData.merged_by?.login ?? null,
       mergedAt: prData.merged_at ?? null,
       lastVerifiedAt: now,
@@ -346,7 +487,7 @@ export async function verifyAndTrackPullRequest(
         : status === "CLOSED_UNMERGED"
           ? "PR was closed without merge on GitHub — does not count as a successful contribution."
           : reviewState === "APPROVED"
-            ? "PR is approved by a maintainer on GitHub — awaiting merge."
+            ? `PR approved by ${approvedBy.map((u) => `@${u}`).join(", ")} — awaiting merge.`
             : xpAwarded > 0
               ? `Tracked open PR on GitHub (+${xpAwarded} participation XP). Merge reward unlocks once maintainer merges.`
               : "PR is currently open on GitHub. Updates automatically when reviewed or merged.";
@@ -441,10 +582,15 @@ export async function syncUserGithubPullRequests(
     }
   }
 
-  // 3. Re-check all previously tracked OPEN PRs so maintainer approvals/merges always sync
+  // 3. Re-check all OPEN PRs and backfill any tracked PR missing org/linkedIssues/reviewers
   if (existingPrs.status === "fulfilled") {
     for (const pr of existingPrs.value) {
-      if (pr.status === "OPEN") {
+      if (
+        pr.status === "OPEN" ||
+        !pr.orgLogin ||
+        pr.approvedBy === undefined ||
+        pr.linkedIssues === undefined
+      ) {
         urlSet.add(pr.prUrl);
       }
     }
@@ -472,11 +618,6 @@ export async function syncUserGithubPullRequests(
   return { syncedCount, totalXpAwarded, totalCoinsAwarded };
 }
 
-/**
- * Best-effort automatic background sync on SSR page loads, guarded by a
- * short cooldown so GitHub PR opens, approvals, and merges appear live on
- * DevWeave without manual clicks or slowing down navigation.
- */
 export async function autoSyncUserGithubPullRequests(
   userId: string
 ): Promise<boolean> {

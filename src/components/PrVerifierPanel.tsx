@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
+  Building2,
   CheckCircle2,
+  FolderGit2,
   GitMerge,
   GitPullRequest,
   Loader2,
@@ -56,7 +58,7 @@ function getReviewBadge(
 ) {
   if (status === "MERGED") {
     return {
-      label: "DevWeave Verified",
+      label: "Verified & Merged",
       className:
         "border-accent-emerald/35 bg-accent-emerald/10 text-accent-emerald",
     };
@@ -64,7 +66,7 @@ function getReviewBadge(
   if (status === "CLOSED_UNMERGED") return null;
   if (reviewState === "APPROVED") {
     return {
-      label: "Maintainer Approved",
+      label: "Maintainer Verified",
       className:
         "border-accent-emerald/35 bg-accent-emerald/10 text-accent-emerald",
     };
@@ -77,7 +79,7 @@ function getReviewBadge(
   }
   if (reviewState === "REVIEWED") {
     return {
-      label: "Maintainer Reviewed",
+      label: "Reviewed",
       className: "border-[#4f8ef7]/35 bg-[#4f8ef7]/10 text-[#8cb8ff]",
     };
   }
@@ -85,6 +87,31 @@ function getReviewBadge(
     label: "Awaiting Review",
     className: "border-border bg-bg text-ink-muted",
   };
+}
+
+function getOrgOfPr(pr: TrackedPullRequestDoc): string {
+  return pr.orgLogin || pr.repoFullName.split("/")[0] || "unknown";
+}
+
+function parseIssueFallback(
+  issueUrl: string | null,
+  fallbackRepo: string
+): Array<{ repoFullName: string; number: number; url: string; title?: string | null }> {
+  if (!issueUrl) return [];
+  const m = issueUrl.match(
+    /github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)/i
+  );
+  if (!m) return [];
+  const num = Number.parseInt(m[2], 10);
+  if (!Number.isFinite(num) || num <= 0) return [];
+  return [
+    {
+      repoFullName: m[1] || fallbackRepo,
+      number: num,
+      url: issueUrl,
+      title: null,
+    },
+  ];
 }
 
 export function PrVerifierPanel({
@@ -106,6 +133,10 @@ export function PrVerifierPanel({
   const [localPrs, setLocalPrs] = React.useState<
     Record<string, TrackedPullRequestDoc>
   >({});
+  const [orgFilter, setOrgFilter] = React.useState<string>("ALL");
+  const [repoFilter, setRepoFilter] = React.useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+
   const [submitting, setSubmitting] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
   const [recheckingId, setRecheckingId] = React.useState<string | null>(null);
@@ -117,7 +148,6 @@ export function PrVerifierPanel({
   const lastFocusSyncRef = React.useRef<number>(0);
   const effectiveGithub = initialGithubUsername ?? linkedGithub;
 
-  // Automatically refresh PR states when returning focus to this tab
   React.useEffect(() => {
     if (!canEdit || !effectiveGithub) return;
 
@@ -156,6 +186,44 @@ export function PrVerifierPanel({
       b.lastVerifiedAt.localeCompare(a.lastVerifiedAt)
     );
   }, [initialPullRequests, localPrs]);
+
+  const orgSummary = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const pr of pullRequests) {
+      const org = getOrgOfPr(pr);
+      counts.set(org, (counts.get(org) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([org, count]) => ({ org, count }));
+  }, [pullRequests]);
+
+  const repoSummary = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const pr of pullRequests) {
+      if (orgFilter !== "ALL" && getOrgOfPr(pr) !== orgFilter) continue;
+      counts.set(pr.repoFullName, (counts.get(pr.repoFullName) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([repo, count]) => ({
+      repo,
+      count,
+    }));
+  }, [pullRequests, orgFilter]);
+
+  const filteredPullRequests = React.useMemo(() => {
+    return pullRequests.filter((pr) => {
+      if (orgFilter !== "ALL" && getOrgOfPr(pr) !== orgFilter) return false;
+      if (repoFilter !== "ALL" && pr.repoFullName !== repoFilter) return false;
+      if (statusFilter === "MERGED" && pr.status !== "MERGED") return false;
+      if (
+        statusFilter === "VERIFIED" &&
+        pr.status !== "MERGED" &&
+        pr.reviewState !== "APPROVED"
+      ) {
+        return false;
+      }
+      if (statusFilter === "OPEN" && pr.status !== "OPEN") return false;
+      return true;
+    });
+  }, [pullRequests, orgFilter, repoFilter, statusFilter]);
 
   async function verifySingleUrl(targetPrUrl: string, targetIssueUrl?: string) {
     setFeedback(null);
@@ -228,7 +296,6 @@ export function PrVerifierPanel({
       setLinkedGithub(savedHandle);
       setGithubInput("");
 
-      // Immediately sync live GitHub PRs once linked
       const syncRes = await fetch("/api/prs/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -236,8 +303,6 @@ export function PrVerifierPanel({
       });
       const syncJson = (await syncRes.json().catch(() => ({}))) as {
         syncedCount?: number;
-        totalXpAwarded?: number;
-        totalCoinsAwarded?: number;
       };
       setFeedback({
         tone: "success",
@@ -337,8 +402,8 @@ export function PrVerifierPanel({
             {title}
           </h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Automatically tracks PR opens, maintainer approvals, and merges from
-            GitHub.
+            See every organization, repository, linked issue, maintainer
+            verification, and merge status on DevWeave.
           </p>
         </div>
 
@@ -367,7 +432,7 @@ export function PrVerifierPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink-secondary">
               Connect your GitHub username so DevWeave automatically tracks your
-              PRs, maintainer reviews, and merges.
+              PRs, linked issues, maintainer verifications, and merges.
             </p>
             <Link
               href="/settings"
@@ -426,7 +491,7 @@ export function PrVerifierPanel({
               type="url"
               value={issueUrl}
               onChange={(e) => setIssueUrl(e.target.value)}
-              placeholder="Optional linked GitHub issue URL (https://github.com/owner/repo/issues/45)"
+              placeholder="Optional linked GitHub issue URL (auto-detected if PR body includes Fixes #123)"
               className="w-full rounded-xl border border-border bg-bg px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
             />
           )}
@@ -445,79 +510,245 @@ export function PrVerifierPanel({
         </div>
       )}
 
+      {/* Organizations / Repos / Status Breakdown Filters */}
+      {pullRequests.length > 0 && (
+        <div className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted mr-1">
+              <Building2 className="h-3 w-3 text-[#4f8ef7]" />
+              Orgs ({orgSummary.length}):
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setOrgFilter("ALL");
+                setRepoFilter("ALL");
+              }}
+              className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                orgFilter === "ALL"
+                  ? "border-[#4f8ef7] bg-[#4f8ef7]/15 text-[#8cb8ff]"
+                  : "border-border bg-surface-subtle text-ink-secondary hover:text-ink"
+              }`}
+            >
+              All ({pullRequests.length})
+            </button>
+            {orgSummary.map(({ org, count }) => (
+              <button
+                key={org}
+                type="button"
+                onClick={() => {
+                  setOrgFilter(org);
+                  setRepoFilter("ALL");
+                }}
+                className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  orgFilter === org
+                    ? "border-[#4f8ef7] bg-[#4f8ef7]/15 text-[#8cb8ff]"
+                    : "border-border bg-surface-subtle text-ink-secondary hover:text-ink"
+                }`}
+              >
+                {org} ({count})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted mr-1">
+              <FolderGit2 className="h-3 w-3 text-accent-warm" />
+              Repos ({repoSummary.length}):
+            </span>
+            <button
+              type="button"
+              onClick={() => setRepoFilter("ALL")}
+              className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                repoFilter === "ALL"
+                  ? "border-accent-warm bg-accent-warm/15 text-accent-warm"
+                  : "border-border bg-surface-subtle text-ink-secondary hover:text-ink"
+              }`}
+            >
+              All Repos
+            </button>
+            {repoSummary.map(({ repo, count }) => (
+              <button
+                key={repo}
+                type="button"
+                onClick={() => setRepoFilter(repo)}
+                className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  repoFilter === repo
+                    ? "border-accent-warm bg-accent-warm/15 text-accent-warm"
+                    : "border-border bg-surface-subtle text-ink-secondary hover:text-ink"
+                }`}
+              >
+                {repo} ({count})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {[
+              { id: "ALL", label: "All States" },
+              { id: "OPEN", label: "Open" },
+              { id: "VERIFIED", label: "Verified / Approved" },
+              { id: "MERGED", label: "Merged" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStatusFilter(item.id)}
+                className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  statusFilter === item.id
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-border bg-surface-subtle text-ink-muted hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {pullRequests.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface-subtle p-4 text-xs text-ink-muted">
           {effectiveGithub
             ? `No public PRs found yet for @${effectiveGithub}. Open a PR on GitHub or paste a PR URL above to verify it immediately.`
             : "Connect your GitHub username above to start live PR tracking."}
         </div>
+      ) : filteredPullRequests.length === 0 ? (
+        <div className="rounded-xl border border-border bg-surface-subtle p-4 text-xs text-ink-muted">
+          No PRs match the active organization/repository/status filter.
+        </div>
       ) : (
         <div className="space-y-2.5">
-          {pullRequests.map((pr) => {
+          {filteredPullRequests.map((pr) => {
+            const org = getOrgOfPr(pr);
             const badge = getStatusBadge(pr.status);
             const StatusIcon = badge.icon;
             const reviewBadge = getReviewBadge(pr.status, pr.reviewState);
+            const issues =
+              pr.linkedIssues && pr.linkedIssues.length > 0
+                ? pr.linkedIssues
+                : parseIssueFallback(pr.issueUrl, pr.repoFullName);
+
             return (
               <div
                 key={pr.id}
-                className="rounded-xl border border-border bg-surface-subtle p-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                className="rounded-xl border border-border bg-surface-subtle p-4 space-y-2.5"
               >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
-                    >
-                      <StatusIcon className="h-3 w-3" />
-                      {badge.label}
-                    </span>
-                    {reviewBadge && (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${reviewBadge.className}`}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
                       >
-                        <ShieldCheck className="h-3 w-3" />
-                        {reviewBadge.label}
+                        <StatusIcon className="h-3 w-3" />
+                        {badge.label}
                       </span>
-                    )}
-                    <span className="truncate font-mono text-[11px] text-ink-muted">
-                      {pr.repoFullName} #{pr.prNumber}
-                      {pr.mergedBy ? ` · merged by @${pr.mergedBy}` : ""}
-                    </span>
+                      {reviewBadge && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${reviewBadge.className}`}
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {reviewBadge.label}
+                        </span>
+                      )}
+                      <Link
+                        href={`/discover?tab=issues&q=${encodeURIComponent(`org:${org}`)}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-[#8cb8ff] hover:border-[#4f8ef7]"
+                      >
+                        <Building2 className="h-2.5 w-2.5" />
+                        {org}
+                      </Link>
+                      <Link
+                        href={`/discover?tab=issues&q=${encodeURIComponent(`repo:${pr.repoFullName}`)}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-accent-warm hover:border-accent-warm"
+                      >
+                        <FolderGit2 className="h-2.5 w-2.5" />
+                        {pr.repoFullName} #{pr.prNumber}
+                      </Link>
+                    </div>
+
+                    <a
+                      href={pr.prUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block text-sm font-semibold text-ink hover:text-accent break-words line-clamp-2"
+                    >
+                      {pr.prTitle}
+                    </a>
                   </div>
-                  <a
-                    href={pr.prUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="block truncate text-xs font-semibold text-ink hover:text-accent"
-                  >
-                    {pr.prTitle}
-                  </a>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {canEdit && pr.status === "OPEN" && effectiveGithub && (
+                      <button
+                        type="button"
+                        onClick={() => handleRecheck(pr)}
+                        disabled={recheckingId === pr.id}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 font-mono text-[10px] font-semibold text-ink-secondary hover:text-ink disabled:opacity-60"
+                      >
+                        {recheckingId === pr.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
+                        Refresh
+                      </button>
+                    )}
+                    <a
+                      href={pr.prUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-[10px] text-ink-muted hover:text-ink"
+                    >
+                      GitHub PR
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  {canEdit && pr.status === "OPEN" && effectiveGithub && (
-                    <button
-                      type="button"
-                      onClick={() => handleRecheck(pr)}
-                      disabled={recheckingId === pr.id}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 font-mono text-[10px] font-semibold text-ink-secondary hover:text-ink disabled:opacity-60"
-                    >
-                      {recheckingId === pr.id ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3 w-3" />
+                {/* Linked Issues + Maintainer Verification / Merge Audit Trail */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-2.5 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Issues:
+                    </span>
+                    {issues.length === 0 ? (
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        None linked (mention Fixes #num in PR body)
+                      </span>
+                    ) : (
+                      issues.map((iss) => (
+                        <Link
+                          key={`${iss.repoFullName}#${iss.number}`}
+                          href={`/issues/${iss.repoFullName}/${iss.number}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-accent hover:bg-accent/20"
+                          title={iss.title ?? `Open ${iss.repoFullName} #${iss.number}`}
+                        >
+                          #{iss.number}
+                          {iss.title ? ` · ${iss.title.slice(0, 32)}${iss.title.length > 32 ? "..." : ""}` : ""}
+                        </Link>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-secondary">
+                    {pr.approvedBy && pr.approvedBy.length > 0 && (
+                      <span className="text-accent-emerald">
+                        Verified by {pr.approvedBy.map((u) => `@${u}`).join(", ")}
+                      </span>
+                    )}
+                    {(!pr.approvedBy || pr.approvedBy.length === 0) &&
+                      pr.reviewedBy &&
+                      pr.reviewedBy.length > 0 && (
+                        <span className="text-[#8cb8ff]">
+                          Reviewed by {pr.reviewedBy.map((u) => `@${u}`).join(", ")}
+                        </span>
                       )}
-                      Refresh
-                    </button>
-                  )}
-                  <a
-                    href={pr.prUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-[10px] text-ink-muted hover:text-ink"
-                  >
-                    PR
-                    <ArrowUpRight className="h-3 w-3" />
-                  </a>
+                    {pr.status === "MERGED" && pr.mergedBy && (
+                      <span className="text-accent-emerald font-semibold">
+                        · Merged by @{pr.mergedBy}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );
