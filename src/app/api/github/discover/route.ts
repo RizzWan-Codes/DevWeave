@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  discoverGitHubOrganizations,
   discoverGitHubOrgsAndRepos,
   searchGitHubIssues,
 } from "@/lib/github/discovery";
 import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const QuerySchema = z.object({
-  tab: z.enum(["issues", "repos"]).default("issues"),
+  tab: z.enum(["issues", "orgs", "repos"]).default("issues"),
   q: z.string().max(160).optional(),
   searchComments: z.enum(["true", "false"]).optional(),
   language: z.string().max(40).optional(),
@@ -35,10 +36,22 @@ export async function GET(request: Request) {
   const parsed = QuerySchema.safeParse(raw);
 
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid filter parameters" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid filter parameters" },
+      { status: 400 }
+    );
   }
 
   const p = parsed.data;
+
+  if (p.tab === "orgs") {
+    const result = await discoverGitHubOrganizations({
+      query: p.q,
+      language: p.language,
+      program: p.program,
+    });
+    return NextResponse.json(result);
+  }
 
   if (p.tab === "repos") {
     const result = await discoverGitHubOrgsAndRepos({

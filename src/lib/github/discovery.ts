@@ -50,6 +50,18 @@ export interface DiscoveredOrgRepoItem {
   associatedCommunitySlug: string | null;
 }
 
+export interface DiscoveredOrganizationItem {
+  login: string;
+  name: string;
+  description: string;
+  avatarUrl: string | null;
+  publicRepos: number;
+  blog: string | null;
+  location: string | null;
+  htmlUrl: string;
+  matchTag: string;
+}
+
 export interface IssueCommentItem {
   id: number;
   authorLogin: string;
@@ -235,8 +247,12 @@ export async function searchGitHubIssues(filters: IssueSearchFilters): Promise<{
     tokens.push("assigned:*");
   }
 
-  // Default helpful open-source scope when user leaves filters blank
-  if (!trimmedQuery && !repoOrOrg && !filters.label && (!filters.difficulty || filters.difficulty === "any")) {
+  if (
+    !trimmedQuery &&
+    !repoOrOrg &&
+    !filters.label &&
+    (!filters.difficulty || filters.difficulty === "any")
+  ) {
     tokens.push(`label:"good first issue","help wanted"`);
   }
 
@@ -253,7 +269,6 @@ export async function searchGitHubIssues(filters: IssueSearchFilters): Promise<{
 
     const rawItems = data.items.filter((item) => !item.pull_request);
 
-    // Enrich top results with comment snippet when searching comments or query exists
     const items: DiscoveredIssueItem[] = await Promise.all(
       rawItems.map(async (item, index) => {
         const repoUrlParts = item.repository_url.split("/");
@@ -420,6 +435,87 @@ export async function discoverGitHubOrgsAndRepos(params: {
   }
 }
 
+export async function discoverGitHubOrganizations(params: {
+  query?: string;
+  language?: string;
+  program?: "all" | "programs" | "beginner";
+}): Promise<{ items: DiscoveredOrganizationItem[]; error?: string }> {
+  const octokit = createGithubClient();
+  const qParts: string[] = ["type:org"];
+
+  if (params.query?.trim()) {
+    qParts.push(params.query.trim());
+  } else if (params.program === "programs") {
+    qParts.push("open source foundation OR gsoc OR mlh");
+  } else if (params.language?.trim()) {
+    qParts.push(params.language.trim());
+  } else {
+    qParts.push("open source");
+  }
+
+  if (params.language?.trim() && params.query?.trim()) {
+    qParts.push(params.language.trim());
+  }
+
+  try {
+    const { data } = await octokit.rest.search.users({
+      q: qParts.join(" "),
+      sort: "repositories",
+      order: "desc",
+      per_page: 9,
+    });
+
+    const orgDetails = await Promise.all(
+      data.items.map(async (item) => {
+        try {
+          const { data: org } = await octokit.rest.orgs.get({
+            org: item.login,
+          });
+          return {
+            login: org.login,
+            name: org.name?.trim() || org.login,
+            description:
+              org.description?.trim() ||
+              "Public open-source organization on GitHub.",
+            avatarUrl: org.avatar_url ?? item.avatar_url ?? null,
+            publicRepos: org.public_repos ?? 0,
+            blog: org.blog?.trim() || null,
+            location: org.location?.trim() || null,
+            htmlUrl: org.html_url,
+            matchTag: params.language?.trim()
+              ? `${params.language.trim()} Ecosystem`
+              : params.program === "programs"
+                ? "OSS Foundation / Program"
+                : "GitHub Organization",
+          } satisfies DiscoveredOrganizationItem;
+        } catch {
+          return {
+            login: item.login,
+            name: item.login,
+            description: "Public open-source organization on GitHub.",
+            avatarUrl: item.avatar_url ?? null,
+            publicRepos: 0,
+            blog: null,
+            location: null,
+            htmlUrl: item.html_url,
+            matchTag: "GitHub Organization",
+          } satisfies DiscoveredOrganizationItem;
+        }
+      })
+    );
+
+    return { items: orgDetails };
+  } catch (err) {
+    return {
+      items: [],
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to query GitHub organizations right now.",
+    };
+  }
+}
+
 export async function getGitHubIssueDetail(
   owner: string,
   repo: string,
@@ -444,7 +540,6 @@ export async function getGitHubIssueDetail(
       return null;
     }
 
-    // Attempt GraphQL lookup for linked / cross-referenced PRs
     let linkedPullRequests: LinkedPullRequestItem[] = [];
     try {
       const gqlRes = await octokit.graphql<{
