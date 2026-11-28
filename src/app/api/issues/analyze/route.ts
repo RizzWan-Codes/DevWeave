@@ -57,6 +57,7 @@ export async function POST(request: Request) {
     potentiallyMissing: skillMatch.potentiallyMissing,
     partiallyFamiliar: skillMatch.partiallyFamiliar,
     requiredConcepts: assessment.requiredConcepts,
+    repoLanguage: issue.repoContext?.language ?? null,
   });
 
   const communityRationale = profile

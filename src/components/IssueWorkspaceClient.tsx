@@ -553,13 +553,14 @@ export function IssueWorkspaceClient({
           </section>
 
           {/* Boot.dev Personalized Learning */}
-          {initialBootdev.length > 0 && (
+          {(initialBootdev.length > 0 ||
+            initialSkillMatch.potentiallyMissing.length > 0) && (
             <section className="bento-card bento-tone-emerald p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-accent-emerald" />
                   <h2 className="font-display text-lg font-semibold text-ink">
-                    Boot.dev Skill-Gap Learning
+                    Skill-Gap Learning
                   </h2>
                 </div>
                 <span className="font-mono text-[10px] uppercase tracking-wider text-accent-emerald">
@@ -567,32 +568,84 @@ export function IssueWorkspaceClient({
                 </span>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                {initialBootdev.map((course) => (
-                  <a
-                    key={course.id}
-                    href={course.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl border border-border-strong/70 bg-bg/65 p-4 transition-colors hover:border-accent-emerald flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-semibold text-ink">
-                          {course.title}
-                        </span>
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-accent-emerald" />
+              {initialBootdev.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {initialBootdev.map((course) => (
+                    <a
+                      key={course.id}
+                      href={course.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-xl border border-border-strong/70 bg-bg/65 p-4 transition-colors hover:border-accent-emerald flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-sm font-semibold text-ink">
+                            {course.title}
+                          </span>
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-accent-emerald" />
+                        </div>
+                        <p className="mt-1 text-xs text-ink-secondary">
+                          {course.summary}
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-ink-secondary">
-                        {course.summary}
+                      <p className="font-mono text-[10px] text-accent-emerald">
+                        {course.gapReason}
                       </p>
-                    </div>
-                    <p className="font-mono text-[10px] text-accent-emerald">
-                      {course.gapReason}
-                    </p>
-                  </a>
-                ))}
-              </div>
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border-strong/70 bg-bg/65 p-4 space-y-2.5">
+                  <p className="text-xs leading-relaxed text-ink-secondary">
+                    No Boot.dev course directly matches your missing{" "}
+                    <span className="font-semibold text-ink">
+                      {issue.repoContext?.language ?? "issue"}
+                    </span>{" "}
+                    gaps (
+                    {initialSkillMatch.potentiallyMissing
+                      .slice(0, 4)
+                      .join(", ")}
+                    ), so DevWeave won&apos;t pad with an unrelated language
+                    course.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {initialSkillMatch.potentiallyMissing.some((g) =>
+                      /\brust\b/i.test(g)
+                    ) && (
+                      <>
+                        <a
+                          href="https://doc.rust-lang.org/book/"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-accent-emerald/40 bg-accent-emerald/12 px-3 py-1.5 font-mono text-[11px] font-semibold text-accent-emerald hover:bg-accent-emerald/20"
+                        >
+                          The Rust Book
+                          <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                        <a
+                          href="https://doc.rust-lang.org/rust-by-example/"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-surface-subtle px-3 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink"
+                        >
+                          Rust by Example
+                          <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      </>
+                    )}
+                    <a
+                      href="https://www.boot.dev/tracks"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-surface-subtle px-3 py-1.5 font-mono text-[11px] text-ink-secondary hover:text-ink"
+                    >
+                      Browse Boot.dev Catalog
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

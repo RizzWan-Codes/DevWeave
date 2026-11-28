@@ -71,6 +71,7 @@ async function IssueDetailContent({ params }: IssuePageProps) {
     potentiallyMissing: skillMatch.potentiallyMissing,
     partiallyFamiliar: skillMatch.partiallyFamiliar,
     requiredConcepts: assessment.requiredConcepts,
+    repoLanguage: issueData.repoContext?.language ?? null,
   });
 
   const communityRationale = profile

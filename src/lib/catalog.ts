@@ -259,7 +259,7 @@ const BOOTDEV_STARTER_CATALOG = [
     provider: "Boot.dev",
     focus: "Trees, graphs, hash maps, and Big-O performance reasoning",
     url: "https://www.boot.dev/courses/learn-data-structures-and-algorithms-python",
-    tags: ["data structures & algorithms", "dsa", "c++", "c", "java", "python"],
+    tags: ["data structures & algorithms", "dsa", "python"],
   },
   {
     title: "Learn HTTP Clients in TypeScript",
