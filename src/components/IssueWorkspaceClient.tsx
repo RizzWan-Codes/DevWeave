@@ -2,25 +2,43 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertTriangle,
   ArrowUpRight,
+  BookOpen,
   Check,
+  Coins,
   Copy,
   FileCode2,
   GitPullRequest,
+  Lightbulb,
   Loader2,
+  Lock,
   MessageSquare,
   Sparkles,
   Users,
 } from "lucide-react";
 import type { IssueDetailData } from "@/lib/github/discovery";
+import type {
+  IssueAssessmentResult,
+  SkillMatchBreakdown,
+} from "@/lib/ai/intelligence";
+import type { UnlockedHintItem } from "@/lib/ai/hints";
+import type { BootDevRecommendation } from "@/lib/learning/bootdev";
+import { REWARD_RULES } from "@/lib/gamification";
 
 interface IssueWorkspaceClientProps {
   issue: IssueDetailData;
   isAuthenticated: boolean;
+  initialAssessment: IssueAssessmentResult;
+  initialSkillMatch: SkillMatchBreakdown;
+  initialBootdev: BootDevRecommendation[];
+  communityRationale: string | null;
+  initialHints: UnlockedHintItem[];
+  initialCoins: number | null;
 }
 
 const WORKFLOW_STEPS = [
@@ -33,11 +51,29 @@ const WORKFLOW_STEPS = [
   "Commit with a clear message, push, and open your PR on GitHub",
 ];
 
+function formatProviderLabel(provider: IssueAssessmentResult["provider"]): string {
+  if (provider === "backboard") return "Backboard.io AI";
+  if (provider === "openai") return "OpenAI Fallback";
+  return "Grounded Analyzer";
+}
+
 export function IssueWorkspaceClient({
   issue,
   isAuthenticated,
+  initialAssessment,
+  initialSkillMatch,
+  initialBootdev,
+  communityRationale,
+  initialHints,
+  initialCoins,
 }: IssueWorkspaceClientProps) {
+  const router = useRouter();
   const [checkedSteps, setCheckedSteps] = React.useState<number[]>([]);
+  const [hints, setHints] = React.useState<UnlockedHintItem[]>(initialHints);
+  const [coins, setCoins] = React.useState<number | null>(initialCoins);
+  const [unlockingIndex, setUnlockingIndex] = React.useState<2 | 3 | null>(null);
+  const [hintError, setHintError] = React.useState<string | null>(null);
+
   const [assistantTab, setAssistantTab] = React.useState<"draft" | "review">(
     "draft"
   );
@@ -63,6 +99,52 @@ export function IssueWorkspaceClient({
     setCheckedSteps((prev) =>
       prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
     );
+  }
+
+  async function handleUnlockHint(hintIndex: 2 | 3) {
+    if (!isAuthenticated) {
+      router.push(
+        `/login?next=/issues/${issue.owner}/${issue.repo}/${issue.number}`
+      );
+      return;
+    }
+
+    setHintError(null);
+    setUnlockingIndex(hintIndex);
+
+    try {
+      const res = await fetch("/api/issues/hints", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner: issue.owner,
+          repo: issue.repo,
+          number: issue.number,
+          hintIndex,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        hint?: UnlockedHintItem;
+        remainingCoins?: number;
+        error?: string;
+      };
+
+      if (!res.ok || !data.hint) {
+        setHintError(data.error ?? "Could not unlock hint.");
+        return;
+      }
+
+      setHints((prev) => {
+        const filtered = prev.filter((h) => h.hintIndex !== data.hint!.hintIndex);
+        return [...filtered, data.hint!].sort((a, b) => a.hintIndex - b.hintIndex);
+      });
+      if (typeof data.remainingCoins === "number") {
+        setCoins(data.remainingCoins);
+      }
+      router.refresh();
+    } finally {
+      setUnlockingIndex(null);
+    }
   }
 
   async function handleAssistantSubmit(e: React.FormEvent) {
@@ -123,6 +205,9 @@ export function IssueWorkspaceClient({
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   }
+
+  const hasHint2 = hints.some((h) => h.hintIndex === 2);
+  const hasHint3 = hints.some((h) => h.hintIndex === 3);
 
   return (
     <div className="space-y-6">
@@ -195,7 +280,6 @@ export function IssueWorkspaceClient({
           </div>
         )}
 
-        {/* Uncertainty & Status Notice */}
         <div className="flex items-start gap-3 rounded-xl border border-accent-warm/40 bg-accent-warm/10 p-4 text-xs text-ink-secondary">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent-warm" />
           <div>
@@ -207,10 +291,303 @@ export function IssueWorkspaceClient({
         </div>
       </section>
 
+      {/* AI Assessment & Skill Match Bento Row */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        {/* Difficulty Score & Faithful Explanation */}
+        <section className="bento-card bento-tone-lime p-6 lg:col-span-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-accent" />
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                AI Issue Assessment · {formatProviderLabel(initialAssessment.provider)}
+              </span>
+            </div>
+            <span className="rounded-lg border border-accent/40 bg-bg/75 px-3 py-1 font-mono text-xs font-bold tabular-nums text-accent">
+              {initialAssessment.difficultyScore.toFixed(1)} / 10 ·{" "}
+              {initialAssessment.difficultyBand}
+            </span>
+          </div>
+
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            {initialAssessment.difficultyExplanation}
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-3 pt-1">
+            <div className="rounded-xl border border-border-strong/70 bg-bg/65 p-3.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                What It&apos;s About
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                {initialAssessment.whatItIsAbout}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border-strong/70 bg-bg/65 p-3.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Why It Matters
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                {initialAssessment.whyItMatters}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border-strong/70 bg-bg/65 p-3.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Expected Outcome
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                {initialAssessment.expectedOutcome}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Skill Match + Community Match Rationale */}
+        <section className="bento-card p-6 lg:col-span-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-4">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              Skill Match Breakdown
+            </span>
+
+            {!isAuthenticated ? (
+              <p className="text-xs text-ink-secondary">
+                <Link
+                  href={`/login?next=/issues/${issue.owner}/${issue.repo}/${issue.number}`}
+                  className="text-accent hover:underline"
+                >
+                  Log in
+                </Link>{" "}
+                to compare this issue&apos;s requirements against your profile
+                skills. Required concepts:{" "}
+                <span className="text-ink">
+                  {initialAssessment.requiredConcepts.join(", ")}
+                </span>
+                .
+              </p>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-accent-emerald">
+                    Already Present
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {initialSkillMatch.alreadyPresent.length > 0 ? (
+                      initialSkillMatch.alreadyPresent.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-md border border-accent-emerald/40 bg-accent-emerald/15 px-2.5 py-0.5 font-mono text-[11px] text-accent-emerald"
+                        >
+                          {s}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-ink-muted">None matched directly</span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-accent-warm">
+                    Partially Familiar
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {initialSkillMatch.partiallyFamiliar.length > 0 ? (
+                      initialSkillMatch.partiallyFamiliar.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-md border border-accent-warm/40 bg-accent-warm/15 px-2.5 py-0.5 font-mono text-[11px] text-accent-warm"
+                        >
+                          {s}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-ink-muted">None identified</span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-accent-rose">
+                    Potentially Missing
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {initialSkillMatch.potentiallyMissing.length > 0 ? (
+                      initialSkillMatch.potentiallyMissing.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-md border border-accent-rose/40 bg-accent-rose/10 px-2.5 py-0.5 font-mono text-[11px] text-ink"
+                        >
+                          {s}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-ink-muted">No missing gaps flagged</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {communityRationale && (
+            <div className="rounded-xl border border-border bg-surface-subtle p-3.5 text-xs text-ink-secondary">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
+                Why This Fits You
+              </span>
+              <p className="mt-1">{communityRationale}</p>
+            </div>
+          )}
+        </section>
+      </div>
+
       {/* Main 2-Column Workspace */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left 8 Cols: Description, Linked PRs, Comments, Phase 4/5 Previews */}
+        {/* Left 8 Cols */}
         <div className="lg:col-span-8 space-y-6">
+          {/* Progressive AI Hint System */}
+          <section className="bento-card p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Lightbulb className="h-4 w-4 text-accent" />
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  Progressive AI Hints
+                </h2>
+              </div>
+              {coins !== null && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent-warm/40 bg-accent-warm/10 px-3 py-1 font-mono text-xs font-semibold text-accent-warm">
+                  <Coins className="h-3.5 w-3.5" />
+                  {coins} coins available
+                </span>
+              )}
+            </div>
+
+            <p className="text-xs text-ink-secondary">
+              Hint #1 is always free and calibrated to your experience level.
+              Extra hints unlock with coins without spoiling the full solution.
+            </p>
+
+            {hintError && (
+              <div className="rounded-xl border border-accent-rose/40 bg-accent-rose/10 px-4 py-3 text-xs text-ink">
+                {hintError}
+              </div>
+            )}
+
+            {!isAuthenticated ? (
+              <div className="rounded-xl border border-border bg-surface-subtle p-4 text-xs text-ink-secondary">
+                <Link
+                  href={`/login?next=/issues/${issue.owner}/${issue.repo}/${issue.number}`}
+                  className="font-semibold text-accent hover:underline"
+                >
+                  Log in
+                </Link>{" "}
+                to receive your free level-adapted Hint #1 grounded in this
+                repository&apos;s files.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {hints.map((hint) => (
+                  <div
+                    key={hint.id}
+                    className="rounded-xl border border-border-strong bg-surface-subtle p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                        Hint #{hint.hintIndex} · {hint.levelAtGeneration} Guidance
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        {hint.coinsSpent === 0
+                          ? "Free"
+                          : `${hint.coinsSpent} coins`}
+                      </span>
+                    </div>
+                    <div className="prose prose-invert prose-sm max-w-none text-xs text-ink">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {hint.content}
+                      </ReactMarkdown>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {!hasHint2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleUnlockHint(2)}
+                      disabled={unlockingIndex !== null}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-accent-warm/45 bg-accent-warm/15 px-4 py-2 font-mono text-xs font-semibold text-accent-warm transition-colors hover:bg-accent-warm/25 disabled:opacity-60"
+                    >
+                      {unlockingIndex === 2 ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      Unlock Hint #2 ({REWARD_RULES.EXTRA_HINT_COST_COINS} coins)
+                    </button>
+                  )}
+
+                  {hasHint2 && !hasHint3 && (
+                    <button
+                      type="button"
+                      onClick={() => handleUnlockHint(3)}
+                      disabled={unlockingIndex !== null}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-accent-warm/45 bg-accent-warm/15 px-4 py-2 font-mono text-xs font-semibold text-accent-warm transition-colors hover:bg-accent-warm/25 disabled:opacity-60"
+                    >
+                      {unlockingIndex === 3 ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      Unlock Hint #3 ({REWARD_RULES.EXTRA_HINT_COST_COINS} coins)
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Boot.dev Personalized Learning */}
+          {initialBootdev.length > 0 && (
+            <section className="bento-card bento-tone-emerald p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-accent-emerald" />
+                  <h2 className="font-display text-lg font-semibold text-ink">
+                    Boot.dev Skill-Gap Learning
+                  </h2>
+                </div>
+                <span className="font-mono text-[10px] uppercase tracking-wider text-accent-emerald">
+                  Gap-Targeted
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {initialBootdev.map((course) => (
+                  <a
+                    key={course.id}
+                    href={course.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-xl border border-border-strong/70 bg-bg/65 p-4 transition-colors hover:border-accent-emerald flex flex-col justify-between gap-2"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-semibold text-ink">
+                          {course.title}
+                        </span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-accent-emerald" />
+                      </div>
+                      <p className="mt-1 text-xs text-ink-secondary">
+                        {course.summary}
+                      </p>
+                    </div>
+                    <p className="font-mono text-[10px] text-accent-emerald">
+                      {course.gapReason}
+                    </p>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Issue Body */}
           <section className="bento-card p-6">
             <h2 className="font-display text-lg font-semibold text-ink">
               Issue Description
@@ -224,13 +601,11 @@ export function IssueWorkspaceClient({
 
           {/* Linked Pull Requests */}
           <section className="bento-card p-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <GitPullRequest className="h-4 w-4 text-accent-emerald" />
-                <h2 className="font-display text-lg font-semibold text-ink">
-                  Linked Pull Requests ({issue.linkedPullRequests.length})
-                </h2>
-              </div>
+            <div className="flex items-center gap-2">
+              <GitPullRequest className="h-4 w-4 text-accent-emerald" />
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Linked Pull Requests ({issue.linkedPullRequests.length})
+              </h2>
             </div>
 
             {issue.linkedPullRequests.length === 0 ? (
@@ -316,40 +691,22 @@ export function IssueWorkspaceClient({
             )}
           </section>
 
-          {/* Phase 4 & 5 Ready Modules */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="bento-card bento-tone-lime p-5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent">
-                  Phase 4 · Backboard.io + Boot.dev
-                </span>
-                <Sparkles className="h-4 w-4 text-accent" />
-              </div>
-              <p className="mt-2 font-display text-base font-semibold text-ink">
-                AI Difficulty, Skill Match &amp; Hint #1
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Next phase connects repository-grounded 0–10 difficulty scoring,
-                free first hint, and Boot.dev gap resources right here.
-              </p>
-            </div>
-
-            <div className="bento-card bento-tone-cobalt p-5">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
-                Phase 5 · Peer Support
-              </span>
-              <p className="mt-2 font-display text-base font-semibold text-ink">
-                Issue-Specific Help Thread
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Ask peers for help on this exact issue and track verified PR
-                progress once Phase 5 is wired.
-              </p>
-            </div>
+          {/* Phase 5 Ready Preview */}
+          <div className="bento-card bento-tone-cobalt p-5">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
+              Phase 5 · Peer Support &amp; PR Verification
+            </span>
+            <p className="mt-2 font-display text-base font-semibold text-ink">
+              Issue-Specific Help Thread
+            </p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Post what you&apos;ve tried on this exact issue to collaborate with
+              peers and verify merged PR rewards in Phase 5.
+            </p>
           </div>
         </div>
 
-        {/* Right 4 Cols: Contribution Checklist, Repo Context, Advisory PR Assistant */}
+        {/* Right 4 Cols */}
         <div className="lg:col-span-4 space-y-6">
           {/* Interactive Contribution Checklist */}
           <section className="bento-card p-6 space-y-4">
@@ -508,7 +865,9 @@ export function IssueWorkspaceClient({
                 disabled={assistantLoading}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface-elevated py-2 text-xs font-semibold text-ink hover:border-accent hover:text-accent disabled:opacity-60"
               >
-                {assistantLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {assistantLoading && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
                 {assistantTab === "draft"
                   ? "Generate PR Draft"
                   : "Break Down Feedback"}

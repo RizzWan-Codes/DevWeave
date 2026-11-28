@@ -9,6 +9,13 @@ import { IssueWorkspaceClient } from "@/components/IssueWorkspaceClient";
 import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { getGitHubIssueDetail } from "@/lib/github/discovery";
+import {
+  assessGitHubIssue,
+  buildCommunityMatchRationale,
+  computeSkillMatch,
+} from "@/lib/ai/intelligence";
+import { ensureFirstFreeHint } from "@/lib/ai/hints";
+import { matchBootDevCourses } from "@/lib/learning/bootdev";
 
 interface IssuePageProps {
   params: Promise<{
@@ -39,6 +46,35 @@ async function IssueDetailContent({ params }: IssuePageProps) {
     ? await ensureProfileForAuthUser(sessionUser)
     : null;
 
+  const assessment = await assessGitHubIssue(issueData);
+
+  const skillMatch = computeSkillMatch({
+    requiredConcepts: assessment.requiredConcepts,
+    repoLanguage: issueData.repoContext?.language ?? null,
+    userSkills: profile?.skills ?? [],
+    userInterests: profile?.interests ?? [],
+  });
+
+  const bootdevRecommendations = matchBootDevCourses({
+    potentiallyMissing: skillMatch.potentiallyMissing,
+    partiallyFamiliar: skillMatch.partiallyFamiliar,
+    requiredConcepts: assessment.requiredConcepts,
+  });
+
+  const communityRationale = profile
+    ? buildCommunityMatchRationale({
+        communityName: issueData.associatedCommunity?.name ?? null,
+        repoFullName: issueData.repoFullName,
+        repoLanguage: issueData.repoContext?.language ?? null,
+        userSkills: profile.skills,
+        userInterests: profile.interests,
+      })
+    : null;
+
+  const unlockedHints = profile
+    ? await ensureFirstFreeHint(profile, issueData)
+    : [];
+
   const content = (
     <div className="space-y-5">
       <Link
@@ -51,6 +87,12 @@ async function IssueDetailContent({ params }: IssuePageProps) {
       <IssueWorkspaceClient
         issue={issueData}
         isAuthenticated={Boolean(profile)}
+        initialAssessment={assessment}
+        initialSkillMatch={skillMatch}
+        initialBootdev={bootdevRecommendations}
+        communityRationale={communityRationale}
+        initialHints={unlockedHints}
+        initialCoins={profile?.coins ?? null}
       />
     </div>
   );
@@ -70,7 +112,7 @@ async function IssueDetailContent({ params }: IssuePageProps) {
           githubUsername: profile.githubUsername,
         }}
         heading={`${issueData.repoFullName} #${issueData.number}`}
-        subheading="Issue detail, repository context, and contribution guidance."
+        subheading="AI issue assessment, skill match, progressive hints, and contribution guidance."
       >
         {content}
       </AppShell>
