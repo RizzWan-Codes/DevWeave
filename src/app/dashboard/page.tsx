@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { ArrowUpRight, BookOpen, Compass, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -17,21 +18,32 @@ import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { buildPersonalizedRecommendations } from "@/lib/catalog";
 import { getNextLevelProgress } from "@/lib/gamification";
-import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
+import {
+  autoSyncUserGithubPullRequests,
+  listUserTrackedPullRequests,
+} from "@/lib/github/verify-pr";
 import {
   listCommunitiesWithStats,
   listDiscoverableContributors,
 } from "@/lib/communities";
 
 async function DashboardWorkspace() {
+  await connection();
   const user = await getSessionUser();
   if (!user) {
     redirect("/login?next=/dashboard");
   }
 
-  const profile = await ensureProfileForAuthUser(user);
+  let profile = await ensureProfileForAuthUser(user);
   if (!profile || !profile.onboardingCompleted) {
     redirect("/onboarding");
+  }
+
+  if (profile.githubUsername) {
+    const synced = await autoSyncUserGithubPullRequests(profile.id);
+    if (synced) {
+      profile = (await ensureProfileForAuthUser(user)) ?? profile;
+    }
   }
 
   const [communities, discoverableContributors, trackedPullRequests] =
@@ -260,6 +272,11 @@ async function DashboardWorkspace() {
             </div>
           </section>
 
+          <PrVerifierPanel
+            initialPullRequests={trackedPullRequests}
+            githubUsername={profile.githubUsername}
+          />
+
           {/* Starter Repositories */}
           <section className="bento-card p-6">
             <div className="flex items-center justify-between">
@@ -304,11 +321,6 @@ async function DashboardWorkspace() {
               ))}
             </div>
           </section>
-
-          <PrVerifierPanel
-            initialPullRequests={trackedPullRequests}
-            githubUsername={profile.githubUsername}
-          />
         </div>
 
         {/* Right 5 Columns: Contributors to Follow + Boot.dev */}

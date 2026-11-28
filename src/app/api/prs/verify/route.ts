@@ -15,6 +15,7 @@ const VerifySchema = z.discriminatedUnion("mode", [
   }),
   z.object({
     mode: z.literal("sync"),
+    auto: z.boolean().optional(),
   }),
 ]);
 
@@ -42,7 +43,9 @@ export async function POST(request: Request) {
 
   try {
     if (parsed.data.mode === "sync") {
-      const result = await syncUserGithubPullRequests(user.uid);
+      const result = await syncUserGithubPullRequests(user.uid, {
+        respectCooldown: Boolean(parsed.data.auto),
+      });
       return NextResponse.json(result);
     }
 

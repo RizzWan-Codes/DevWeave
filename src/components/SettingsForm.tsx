@@ -19,6 +19,9 @@ interface SettingsFormProps {
 export function SettingsForm({ initialData }: SettingsFormProps) {
   const router = useRouter();
   const [displayName, setDisplayName] = useState(initialData.displayName);
+  const [githubUsername, setGithubUsername] = useState(
+    initialData.githubUsername ?? ""
+  );
   const [bio, setBio] = useState(initialData.bio);
   const [hideIdentity, setHideIdentity] = useState(initialData.hideIdentity);
   const [showGithub, setShowGithub] = useState(initialData.showGithub);
@@ -39,6 +42,7 @@ export function SettingsForm({ initialData }: SettingsFormProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName,
+          githubUsername: githubUsername.trim() || null,
           bio,
           hideIdentity,
           showGithub,
@@ -106,14 +110,23 @@ export function SettingsForm({ initialData }: SettingsFormProps) {
           </div>
 
           <div>
-            <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              Connected GitHub
+            <label
+              htmlFor="githubUsername"
+              className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted"
+            >
+              Connected GitHub Username
             </label>
-            <div className="rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5 font-mono text-sm text-ink-secondary">
-              {initialData.githubUsername
-                ? `@${initialData.githubUsername}`
-                : "Not connected (optional)"}
-            </div>
+            <input
+              id="githubUsername"
+              type="text"
+              value={githubUsername}
+              onChange={(e) => setGithubUsername(e.target.value)}
+              placeholder="e.g. RizzWan-Codes"
+              className="w-full rounded-xl border border-border-strong bg-bg px-3.5 py-2.5 font-mono text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-ink-muted">
+              Used to auto-sync and verify your public GitHub PRs on DevWeave.
+            </p>
           </div>
         </div>
 

@@ -6,6 +6,12 @@ import type { UserProfile } from "@/lib/profile";
 
 export type PullRequestStatus = "OPEN" | "CLOSED_UNMERGED" | "MERGED";
 
+export type PullRequestReviewState =
+  | "APPROVED"
+  | "CHANGES_REQUESTED"
+  | "REVIEWED"
+  | "PENDING_REVIEW";
+
 export interface TrackedPullRequestDoc {
   id: string;
   userId: string;
@@ -16,8 +22,46 @@ export interface TrackedPullRequestDoc {
   prUrl: string;
   issueUrl: string | null;
   status: PullRequestStatus;
+  reviewState?: PullRequestReviewState;
+  mergedBy?: string | null;
+  mergedAt?: string | null;
   lastVerifiedAt: string;
   createdAt: string;
+}
+
+const AUTO_SYNC_COOLDOWN_MS = 45_000;
+const lastAutoSyncMap = new Map<string, number>();
+
+export function normalizeGithubUsername(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/^@+/, "")
+    .split("/")[0]
+    .trim();
+}
+
+export async function resolveGithubUser(usernameInput: string): Promise<{
+  login: string;
+  githubId: string;
+} | null> {
+  const clean = normalizeGithubUsername(usernameInput);
+  if (!clean || !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(clean)) {
+    throw new Error("Enter a valid GitHub username (letters, numbers, hyphens).");
+  }
+
+  const octokit = createGithubClient();
+  try {
+    const { data } = await octokit.rest.users.getByUsername({
+      username: clean,
+    });
+    return {
+      login: data.login,
+      githubId: String(data.id),
+    };
+  } catch {
+    throw new Error(`GitHub user "@${clean}" was not found.`);
+  }
 }
 
 export function parsePullRequestUrl(prUrl: string): {
@@ -40,6 +84,33 @@ export function parsePullRequestUrl(prUrl: string): {
     repo: match[2],
     pullNumber,
   };
+}
+
+function deriveReviewState(
+  reviews: Array<{ user?: { login?: string | null } | null; state?: string }>,
+  prAuthorLogin: string | null
+): PullRequestReviewState {
+  const latestByReviewer = new Map<string, string>();
+  for (const review of reviews) {
+    const reviewer = review.user?.login?.toLowerCase() ?? null;
+    if (!reviewer || (prAuthorLogin && reviewer === prAuthorLogin)) {
+      continue;
+    }
+    const state = (review.state ?? "").toUpperCase();
+    if (state === "DISMISSED") {
+      latestByReviewer.delete(reviewer);
+      continue;
+    }
+    if (state === "APPROVED" || state === "CHANGES_REQUESTED" || state === "COMMENTED") {
+      latestByReviewer.set(reviewer, state);
+    }
+  }
+
+  const states = Array.from(latestByReviewer.values());
+  if (states.includes("APPROVED")) return "APPROVED";
+  if (states.includes("CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
+  if (states.length > 0) return "REVIEWED";
+  return "PENDING_REVIEW";
 }
 
 export async function listUserTrackedPullRequests(
@@ -89,19 +160,35 @@ export async function verifyAndTrackPullRequest(
   const profile = profileSnap.data() as UserProfile;
   if (!profile.githubId && !profile.githubUsername) {
     throw new Error(
-      "Connect your GitHub account in Onboarding or Settings before verifying pull requests."
+      "Connect your GitHub username in Settings or above before verifying pull requests."
     );
   }
 
   const octokit = createGithubClient();
   let prData;
+  let reviewsData: Array<{
+    user?: { login?: string | null } | null;
+    state?: string;
+  }> = [];
+
   try {
-    const res = await octokit.rest.pulls.get({
-      owner: parsedUrl.owner,
-      repo: parsedUrl.repo,
-      pull_number: parsedUrl.pullNumber,
-    });
-    prData = res.data;
+    const [prRes, reviewsRes] = await Promise.all([
+      octokit.rest.pulls.get({
+        owner: parsedUrl.owner,
+        repo: parsedUrl.repo,
+        pull_number: parsedUrl.pullNumber,
+      }),
+      octokit.rest.pulls
+        .listReviews({
+          owner: parsedUrl.owner,
+          repo: parsedUrl.repo,
+          pull_number: parsedUrl.pullNumber,
+          per_page: 25,
+        })
+        .catch(() => ({ data: [] })),
+    ]);
+    prData = prRes.data;
+    reviewsData = reviewsRes.data;
   } catch {
     throw new Error(
       `Could not find pull request #${parsedUrl.pullNumber} in ${parsedUrl.owner}/${parsedUrl.repo} on GitHub.`
@@ -111,13 +198,17 @@ export async function verifyAndTrackPullRequest(
   // Strict GitHub authorship verification (prevents claiming other users' PRs)
   const prAuthorId = prData.user?.id ? String(prData.user.id) : null;
   const prAuthorLogin = prData.user?.login?.toLowerCase() ?? null;
+  const normalizedProfileLogin = profile.githubUsername
+    ? normalizeGithubUsername(profile.githubUsername).toLowerCase()
+    : null;
+
   const matchesId = Boolean(
     profile.githubId && prAuthorId && profile.githubId === prAuthorId
   );
   const matchesLogin = Boolean(
-    profile.githubUsername &&
+    normalizedProfileLogin &&
       prAuthorLogin &&
-      profile.githubUsername.toLowerCase() === prAuthorLogin
+      normalizedProfileLogin === prAuthorLogin
   );
 
   if (!matchesId && !matchesLogin) {
@@ -131,6 +222,8 @@ export async function verifyAndTrackPullRequest(
     : prData.state === "closed"
       ? "CLOSED_UNMERGED"
       : "OPEN";
+
+  const reviewState = deriveReviewState(reviewsData, prAuthorLogin);
 
   const githubPrId = String(prData.id);
   const prDocRef = db.collection("trackedPullRequests").doc(githubPrId);
@@ -234,6 +327,9 @@ export async function verifyAndTrackPullRequest(
           ? (existingPrSnap.data() as TrackedPullRequestDoc).issueUrl
           : null),
       status,
+      reviewState,
+      mergedBy: prData.merged_by?.login ?? null,
+      mergedAt: prData.merged_at ?? null,
       lastVerifiedAt: now,
       createdAt: existingPrSnap.exists
         ? (existingPrSnap.data() as TrackedPullRequestDoc).createdAt
@@ -249,9 +345,11 @@ export async function verifyAndTrackPullRequest(
           : "Verified merged PR on GitHub (already rewarded)."
         : status === "CLOSED_UNMERGED"
           ? "PR was closed without merge on GitHub — does not count as a successful contribution."
-          : xpAwarded > 0
-            ? `Tracked open PR on GitHub (+${xpAwarded} participation XP). Merge reward unlocks once maintainer merges.`
-            : "PR is currently open on GitHub. Re-verify once merged.";
+          : reviewState === "APPROVED"
+            ? "PR is approved by a maintainer on GitHub — awaiting merge."
+            : xpAwarded > 0
+              ? `Tracked open PR on GitHub (+${xpAwarded} participation XP). Merge reward unlocks once maintainer merges.`
+              : "PR is currently open on GitHub. Updates automatically when reviewed or merged.";
 
     return {
       pullRequest: prRecord,
@@ -262,50 +360,132 @@ export async function verifyAndTrackPullRequest(
   });
 }
 
-export async function syncUserGithubPullRequests(userId: string): Promise<{
+export async function syncUserGithubPullRequests(
+  userId: string,
+  options?: { respectCooldown?: boolean }
+): Promise<{
   syncedCount: number;
   totalXpAwarded: number;
   totalCoinsAwarded: number;
+  skippedByCooldown?: boolean;
 }> {
   const db = getAdminDb();
   if (!db) throw new Error("Database unavailable");
+
+  if (options?.respectCooldown) {
+    const last = lastAutoSyncMap.get(userId) ?? 0;
+    if (Date.now() - last < AUTO_SYNC_COOLDOWN_MS) {
+      return {
+        syncedCount: 0,
+        totalXpAwarded: 0,
+        totalCoinsAwarded: 0,
+        skippedByCooldown: true,
+      };
+    }
+  }
 
   const profileSnap = await db.collection("profiles").doc(userId).get();
   if (!profileSnap.exists) throw new Error("Profile not found");
 
   const profile = profileSnap.data() as UserProfile;
-  if (!profile.githubUsername) {
+  const cleanHandle = profile.githubUsername
+    ? normalizeGithubUsername(profile.githubUsername)
+    : "";
+
+  if (!cleanHandle) {
     throw new Error(
-      "Your GitHub username is not linked yet. Connect GitHub in Settings or Onboarding first."
+      "Your GitHub username is not linked yet. Connect GitHub in Settings or PR Verification first."
     );
   }
 
-  const octokit = createGithubClient();
-  const { data } = await octokit.rest.search.issuesAndPullRequests({
-    q: `is:pr author:${profile.githubUsername} is:public`,
-    sort: "updated",
-    order: "desc",
-    per_page: 8,
-  });
+  lastAutoSyncMap.set(userId, Date.now());
 
+  const octokit = createGithubClient();
+  const [searchRes, eventsRes, existingPrs] = await Promise.allSettled([
+    octokit.rest.search.issuesAndPullRequests({
+      q: `is:pr author:${cleanHandle} is:public`,
+      sort: "updated",
+      order: "desc",
+      per_page: 12,
+    }),
+    octokit.rest.activity.listPublicEventsForUser({
+      username: cleanHandle,
+      per_page: 25,
+    }),
+    listUserTrackedPullRequests(userId),
+  ]);
+
+  const urlSet = new Set<string>();
+
+  // 1. Immediate public PR events (avoids GitHub Search indexing lag on newly opened PRs)
+  if (eventsRes.status === "fulfilled") {
+    for (const event of eventsRes.value.data) {
+      if (event.type !== "PullRequestEvent" && event.type !== "PullRequestReviewEvent") {
+        continue;
+      }
+      const payload = event.payload as
+        | { pull_request?: { html_url?: string } }
+        | undefined;
+      if (payload?.pull_request?.html_url) {
+        urlSet.add(payload.pull_request.html_url);
+      }
+    }
+  }
+
+  // 2. GitHub Search index results
+  if (searchRes.status === "fulfilled") {
+    for (const item of searchRes.value.data.items) {
+      if (item.pull_request?.html_url) {
+        urlSet.add(item.pull_request.html_url);
+      }
+    }
+  }
+
+  // 3. Re-check all previously tracked OPEN PRs so maintainer approvals/merges always sync
+  if (existingPrs.status === "fulfilled") {
+    for (const pr of existingPrs.value) {
+      if (pr.status === "OPEN") {
+        urlSet.add(pr.prUrl);
+      }
+    }
+  }
+
+  const urlsToVerify = Array.from(urlSet).slice(0, 15);
   let syncedCount = 0;
   let totalXpAwarded = 0;
   let totalCoinsAwarded = 0;
 
-  for (const item of data.items) {
-    if (!item.pull_request?.html_url) continue;
-    try {
-      const res = await verifyAndTrackPullRequest(
-        userId,
-        item.pull_request.html_url
-      );
-      syncedCount += 1;
-      totalXpAwarded += res.xpAwarded;
-      totalCoinsAwarded += res.coinsAwarded;
-    } catch {
-      // Skip individual PRs if transient error occurs
+  for (let i = 0; i < urlsToVerify.length; i += 4) {
+    const chunk = urlsToVerify.slice(i, i + 4);
+    const settled = await Promise.allSettled(
+      chunk.map((url) => verifyAndTrackPullRequest(userId, url))
+    );
+    for (const result of settled) {
+      if (result.status === "fulfilled") {
+        syncedCount += 1;
+        totalXpAwarded += result.value.xpAwarded;
+        totalCoinsAwarded += result.value.coinsAwarded;
+      }
     }
   }
 
   return { syncedCount, totalXpAwarded, totalCoinsAwarded };
+}
+
+/**
+ * Best-effort automatic background sync on SSR page loads, guarded by a
+ * short cooldown so GitHub PR opens, approvals, and merges appear live on
+ * DevWeave without manual clicks or slowing down navigation.
+ */
+export async function autoSyncUserGithubPullRequests(
+  userId: string
+): Promise<boolean> {
+  try {
+    const res = await syncUserGithubPullRequests(userId, {
+      respectCooldown: true,
+    });
+    return !res.skippedByCooldown && res.syncedCount > 0;
+  } catch {
+    return false;
+  }
 }

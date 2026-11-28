@@ -3,6 +3,10 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ensureProfileForAuthUser } from "@/lib/profile";
+import {
+  normalizeGithubUsername,
+  resolveGithubUser,
+} from "@/lib/github/verify-pr";
 import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const SettingsSchema = z.object({
@@ -10,11 +14,13 @@ const SettingsSchema = z.object({
     .string()
     .trim()
     .min(2, "Display name must be at least 2 characters")
-    .max(50),
-  bio: z.string().trim().max(240).optional().default(""),
-  hideIdentity: z.boolean(),
-  showGithub: z.boolean(),
-  showCoins: z.boolean(),
+    .max(50)
+    .optional(),
+  bio: z.string().trim().max(240).optional(),
+  hideIdentity: z.boolean().optional(),
+  showGithub: z.boolean().optional(),
+  showCoins: z.boolean().optional(),
+  githubUsername: z.string().trim().max(100).nullable().optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -49,13 +55,53 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Profile unavailable" }, { status: 500 });
   }
 
+  let nextGithubUsername = existing.githubUsername;
+  let nextGithubId = existing.githubId;
+
+  if (parsed.data.githubUsername !== undefined) {
+    const rawHandle = parsed.data.githubUsername ?? "";
+    const clean = rawHandle ? normalizeGithubUsername(rawHandle) : "";
+
+    if (!clean) {
+      if (!user.githubId) {
+        nextGithubUsername = null;
+        nextGithubId = null;
+      }
+    } else if (
+      clean.toLowerCase() !== (existing.githubUsername ?? "").toLowerCase()
+    ) {
+      try {
+        const resolved = await resolveGithubUser(clean);
+        if (resolved) {
+          nextGithubUsername = resolved.login;
+          if (!user.githubId) {
+            nextGithubId = resolved.githubId;
+          }
+        }
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof Error
+                ? err.message
+                : "Could not verify that GitHub username.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
   const updated = {
     ...existing,
-    displayName: parsed.data.displayName,
-    bio: parsed.data.bio || null,
-    hideIdentity: parsed.data.hideIdentity,
-    showGithub: parsed.data.showGithub,
-    showCoins: parsed.data.showCoins,
+    displayName: parsed.data.displayName ?? existing.displayName,
+    bio:
+      parsed.data.bio !== undefined ? parsed.data.bio || null : existing.bio,
+    hideIdentity: parsed.data.hideIdentity ?? existing.hideIdentity,
+    showGithub: parsed.data.showGithub ?? existing.showGithub,
+    showCoins: parsed.data.showCoins ?? existing.showCoins,
+    githubUsername: nextGithubUsername,
+    githubId: nextGithubId,
     updatedAt: new Date().toISOString(),
   };
 

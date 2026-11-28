@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import {
   ArrowUpRight,
   Coins,
@@ -23,18 +24,29 @@ import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { getContributorProfileView } from "@/lib/communities";
 import { getNextLevelProgress } from "@/lib/gamification";
-import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
+import {
+  autoSyncUserGithubPullRequests,
+  listUserTrackedPullRequests,
+} from "@/lib/github/verify-pr";
 
 interface ProfilePageProps {
   params: Promise<{ id: string }>;
 }
 
 async function ProfileContent({ params }: ProfilePageProps) {
+  await connection();
   const { id } = await params;
   const sessionUser = await getSessionUser();
-  const viewerProfile = sessionUser
+  let viewerProfile = sessionUser
     ? await ensureProfileForAuthUser(sessionUser)
     : null;
+
+  if (viewerProfile?.id === id && viewerProfile.githubUsername) {
+    const synced = await autoSyncUserGithubPullRequests(viewerProfile.id);
+    if (synced && sessionUser) {
+      viewerProfile = (await ensureProfileForAuthUser(sessionUser)) ?? viewerProfile;
+    }
+  }
 
   const data = await getContributorProfileView(id, viewerProfile?.id ?? null);
   if (!data) {

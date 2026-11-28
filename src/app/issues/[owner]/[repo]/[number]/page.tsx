@@ -17,7 +17,10 @@ import {
 import { ensureFirstFreeHint } from "@/lib/ai/hints";
 import { matchBootDevCourses } from "@/lib/learning/bootdev";
 import { listHelpPosts } from "@/lib/help";
-import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
+import {
+  autoSyncUserGithubPullRequests,
+  listUserTrackedPullRequests,
+} from "@/lib/github/verify-pr";
 
 interface IssuePageProps {
   params: Promise<{
@@ -44,9 +47,16 @@ async function IssueDetailContent({ params }: IssuePageProps) {
     notFound();
   }
 
-  const profile = sessionUser
+  let profile = sessionUser
     ? await ensureProfileForAuthUser(sessionUser)
     : null;
+
+  if (profile?.githubUsername) {
+    const synced = await autoSyncUserGithubPullRequests(profile.id);
+    if (synced && sessionUser) {
+      profile = (await ensureProfileForAuthUser(sessionUser)) ?? profile;
+    }
+  }
 
   const assessment = await assessGitHubIssue(issueData);
 
