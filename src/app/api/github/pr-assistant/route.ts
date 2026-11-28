@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
+import { generateStructuredAi } from "@/lib/ai/providers";
 
 const PrAssistantSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -8,7 +9,11 @@ const PrAssistantSchema = z.discriminatedUnion("mode", [
     repoFullName: z.string().trim().min(3),
     issueNumber: z.number().int().positive(),
     issueTitle: z.string().trim().min(2),
-    summaryOfChanges: z.string().trim().min(5, "Describe what you changed").max(2000),
+    summaryOfChanges: z
+      .string()
+      .trim()
+      .min(5, "Describe what you changed")
+      .max(2000),
     testsRun: z.string().trim().max(1000).optional().default(""),
   }),
   z.object({
@@ -22,6 +27,12 @@ const PrAssistantSchema = z.discriminatedUnion("mode", [
       .max(3000),
   }),
 ]);
+
+const ReviewOutputSchema = z.object({
+  summary: z.string().min(5).max(300),
+  actionItems: z.array(z.string().min(4).max(300)).min(1).max(6),
+  suggestedReply: z.string().min(5).max(400),
+});
 
 export async function POST(request: Request) {
   const user = await getSessionUser();
@@ -72,41 +83,51 @@ export async function POST(request: Request) {
     });
   }
 
-  // Structured breakdown of maintainer reviewer feedback
   const comment = payload.reviewerComment.trim();
-  const actionItems: string[] = [];
 
-  if (/test|assert|coverage|spec/i.test(comment)) {
-    actionItems.push(
-      "Add or update unit tests covering the edge cases mentioned by the reviewer."
-    );
-  }
-  if (/type|lint|format|prettier|eslint|mypy|ruff/i.test(comment)) {
-    actionItems.push(
-      "Run the repository's linter/formatter/typechecker and fix style or type warnings."
-    );
-  }
-  if (/rename|move|extract|refactor|simplify|split/i.test(comment)) {
-    actionItems.push(
-      "Adjust naming or extract helper logic to match the codebase structure requested."
-    );
-  }
-  if (/doc|readme|comment|changelog/i.test(comment)) {
-    actionItems.push(
-      "Update documentation, docstrings, or inline comments explaining the why."
-    );
-  }
-  if (actionItems.length === 0) {
-    actionItems.push(
-      "Read the specific file/line referenced by the reviewer, apply the requested change on your branch, push a new commit, and reply politely explaining what changed."
-    );
-  }
+  const { data } = await generateStructuredAi({
+    schema: ReviewOutputSchema,
+    systemPrompt:
+      'You help open-source contributors understand reviewer feedback clearly and politely. Return JSON: { "summary": string, "actionItems": string[], "suggestedReply": string }.',
+    userPrompt: `Repository: ${payload.repoFullName} #${payload.issueNumber}\nReviewer comment:\n${comment}`,
+    fallback: () => {
+      const actionItems: string[] = [];
+      if (/test|assert|coverage|spec/i.test(comment)) {
+        actionItems.push(
+          "Add or update unit tests covering the edge cases mentioned by the reviewer."
+        );
+      }
+      if (/type|lint|format|prettier|eslint|mypy|ruff/i.test(comment)) {
+        actionItems.push(
+          "Run the repository's linter, formatter, or typechecker and fix reported issues."
+        );
+      }
+      if (/rename|move|extract|refactor|simplify|split/i.test(comment)) {
+        actionItems.push(
+          "Adjust naming or extract helper logic to match the structure requested."
+        );
+      }
+      if (/doc|readme|comment|changelog/i.test(comment)) {
+        actionItems.push(
+          "Update documentation, docstrings, or inline comments explaining why."
+        );
+      }
+      if (actionItems.length === 0) {
+        actionItems.push(
+          "Inspect the referenced file/line, apply the requested change on your branch, push a new commit, and reply explaining what changed."
+        );
+      }
+      return {
+        summary: `Reviewer feedback on ${payload.repoFullName} #${payload.issueNumber}:`,
+        actionItems,
+        suggestedReply:
+          "Thanks for the review! I've updated the branch to address your feedback and re-ran local checks—please let me know if anything else needs adjustment.",
+      };
+    },
+  });
 
   return NextResponse.json({
-    summary: `Reviewer feedback on ${payload.repoFullName} #${payload.issueNumber}:`,
-    actionItems,
-    suggestedReply:
-      "Thanks for the review! I've updated the branch to address your feedback and re-ran the local checks—please let me know if anything else needs adjustment.",
+    ...data,
     advisoryNote:
       "Advisory guidance only — review the actual GitHub thread and post your reply directly on GitHub.",
   });
