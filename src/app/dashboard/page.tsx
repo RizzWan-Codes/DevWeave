@@ -129,12 +129,20 @@ async function DashboardWorkspace() {
           </div>
         </div>
 
-        <div className="bento-card bento-tone-emerald p-5 flex flex-col justify-between min-h-[168px]">
+        <Link
+          href="/contributions"
+          className="bento-card bento-tone-emerald p-5 flex flex-col justify-between min-h-[168px] transition-colors hover:border-accent-emerald group"
+        >
           <div className="flex items-center justify-between">
             <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
               Contributions
             </span>
-            <PrivacyShieldEmblem className="h-7 w-7" />
+            <span className="inline-flex items-center gap-1.5">
+              <span className="font-mono text-[10px] font-semibold text-accent-emerald opacity-80 group-hover:opacity-100">
+                View PRs →
+              </span>
+              <PrivacyShieldEmblem className="h-7 w-7" />
+            </span>
           </div>
           <div className="grid grid-cols-3 gap-2 pt-2">
             <div>
@@ -156,7 +164,7 @@ async function DashboardWorkspace() {
               <p className="font-mono text-[10px] text-ink-muted">Verified</p>
             </div>
           </div>
-        </div>
+        </Link>
 
         <div className="bento-card bento-tone-cobalt p-5 flex flex-col justify-between min-h-[168px]">
           <div className="flex items-center justify-between">

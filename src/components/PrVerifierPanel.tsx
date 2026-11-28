@@ -138,6 +138,9 @@ export function PrVerifierPanel({
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
 
   const [submitting, setSubmitting] = React.useState(false);
+  const [showManualForm, setShowManualForm] = React.useState(
+    Boolean(defaultIssueUrl)
+  );
   const [syncing, setSyncing] = React.useState(false);
   const [recheckingId, setRecheckingId] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<{
@@ -408,19 +411,28 @@ export function PrVerifierPanel({
         </div>
 
         {canEdit && effectiveGithub && (
-          <button
-            type="button"
-            onClick={handleSyncAll}
-            disabled={syncing}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-accent-emerald/45 bg-accent-emerald/12 px-3 py-1.5 font-mono text-[11px] font-semibold text-accent-emerald hover:bg-accent-emerald/20 disabled:opacity-60"
-          >
-            {syncing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Sync @{effectiveGithub} PRs
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowManualForm((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-border-strong bg-surface-subtle px-3 py-1.5 font-mono text-[11px] font-medium text-ink-secondary hover:text-ink"
+            >
+              {showManualForm ? "Hide Manual URL" : "Add Older / Manual PR"}
+            </button>
+            <button
+              type="button"
+              onClick={handleSyncAll}
+              disabled={syncing}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-accent-emerald/45 bg-accent-emerald/12 px-3 py-1.5 font-mono text-[11px] font-semibold text-accent-emerald hover:bg-accent-emerald/20 disabled:opacity-60"
+            >
+              {syncing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Sync @{effectiveGithub} PRs
+            </button>
+          </div>
         )}
       </div>
 
@@ -462,7 +474,7 @@ export function PrVerifierPanel({
         </form>
       )}
 
-      {canEdit && effectiveGithub && (
+      {canEdit && effectiveGithub && showManualForm && (
         <form onSubmit={handleVerifySubmit} className="space-y-2.5">
           <div className="flex flex-col gap-2 sm:flex-row">
             <input

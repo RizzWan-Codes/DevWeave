@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Compass,
+  GitPullRequest,
   LayoutGrid,
   LogOut,
   Menu,
@@ -89,6 +90,13 @@ export function AppShell({
       icon: MessageSquareText,
       accentClass: "text-[#4f8ef7]",
       activeBg: "bg-[#4f8ef7]/12 border-[#4f8ef7]/40 text-ink",
+    },
+    {
+      label: "Pull Requests",
+      href: "/contributions",
+      icon: GitPullRequest,
+      accentClass: "text-accent-emerald",
+      activeBg: "bg-accent-emerald/12 border-accent-emerald/40 text-ink",
     },
     {
       label: "My Profile",
