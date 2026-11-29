@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowUpRight, BookOpen, Compass, Users } from "lucide-react";
+import { ArrowUpRight, BookOpen, Compass, Terminal, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import {
   CoinEmblem,
@@ -17,6 +17,7 @@ import { PrVerifierPanel } from "@/components/PrVerifierPanel";
 import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { buildPersonalizedRecommendations } from "@/lib/catalog";
+import { getDailyCodeCraftersChallenges } from "@/lib/learning/codecrafters";
 import { getNextLevelProgress } from "@/lib/gamification";
 import {
   autoSyncUserGithubPullRequests,
@@ -58,6 +59,13 @@ async function DashboardWorkspace() {
     skills: profile.skills,
     interests: profile.interests,
     experienceLevel: profile.experienceLevel,
+  });
+
+  const dailyChallenges = getDailyCodeCraftersChallenges({
+    userId: profile.id,
+    skills: profile.skills,
+    interests: profile.interests,
+    bootdevTracks: recommendations.learningResources,
   });
 
   const recommendedSlugs = new Set(
@@ -422,6 +430,66 @@ async function DashboardWorkspace() {
                   <p className="mt-1 text-[11px] text-ink-secondary">
                     {res.focus}
                   </p>
+                </a>
+              ))}
+            </div>
+          </section>
+
+          {/* Daily CodeCrafters Challenges (70% Stack / 30% Boot.dev) */}
+          <section className="bento-card bento-tone-cobalt p-6">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-[#8cb8ff]" />
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+                  Daily CodeCrafters Challenges
+                </span>
+              </div>
+              <span className="rounded-md border border-[#4f8ef7]/35 bg-[#4f8ef7]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#8cb8ff]">
+                70% Stack · 30% Boot.dev
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-ink-secondary">
+              Fresh daily builds rotating around your profile stack and new
+              Boot.dev learning concepts.
+            </p>
+
+            <div className="mt-4 space-y-2.5">
+              {dailyChallenges.map((challenge) => (
+                <a
+                  key={challenge.id}
+                  href={challenge.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block rounded-xl border border-border-strong/70 bg-bg/65 p-3.5 transition-colors hover:border-[#4f8ef7]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink">
+                      {challenge.title}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded border border-border-strong bg-surface-subtle px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-secondary">
+                        {challenge.targetLanguage}
+                      </span>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[#8cb8ff]" />
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] text-ink-secondary">
+                    {challenge.summary}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px]">
+                    <span
+                      className={
+                        challenge.source === "bootdev"
+                          ? "text-accent-emerald"
+                          : "text-[#8cb8ff]"
+                      }
+                    >
+                      {challenge.sourceLabel}
+                    </span>
+                    <span className="text-ink-muted truncate">
+                      {challenge.matchReason}
+                    </span>
+                  </div>
                 </a>
               ))}
             </div>
