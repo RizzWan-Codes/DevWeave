@@ -33,7 +33,7 @@ import type { DailyChallengeRecommendation } from "@/lib/learning/codecrafters";
 import type { HelpPostView } from "@/lib/help-types";
 import type { TrackedPullRequestDoc } from "@/lib/github/verify-pr";
 import { PrVerifierPanel } from "@/components/PrVerifierPanel";
-import { REWARD_RULES } from "@/lib/gamification";
+import { calculatePrRewards, REWARD_RULES } from "@/lib/gamification";
 
 interface IssueWorkspaceClientProps {
   issue: IssueDetailData;
@@ -219,6 +219,15 @@ export function IssueWorkspaceClient({
     setTimeout(() => setCopied(false), 1800);
   }
 
+  const isOwnRepo = Boolean(
+    githubUsername &&
+      issue.owner.toLowerCase() === githubUsername.replace(/^@+/, "").toLowerCase()
+  );
+  const repoStars = issue.repoContext?.stars ?? 0;
+  const prRewards = calculatePrRewards({ isOwnRepo, repoStars });
+  const potentialTotalXp = prRewards.submittedXp + prRewards.mergedXp;
+  const potentialTotalCoins = prRewards.mergedCoins;
+
   const hasHint2 = hints.some((h) => h.hintIndex === 2);
   const hasHint3 = hints.some((h) => h.hintIndex === 3);
 
@@ -292,6 +301,33 @@ export function IssueWorkspaceClient({
             ))}
           </div>
         )}
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-accent-emerald/35 bg-accent-emerald/10 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <Coins className="h-4 w-4 shrink-0 text-accent-emerald" />
+            <div>
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent-emerald">
+                {isOwnRepo
+                  ? `Own Repository · +${potentialTotalXp} XP · 0 Coins`
+                  : `Solve & Merge Reward: Up to +${potentialTotalXp} XP & +${potentialTotalCoins} Coins`}
+              </p>
+              <p className="text-[11px] text-ink-secondary">
+                {isOwnRepo
+                  ? "Full XP, Hint Coins, and star bonuses apply when contributing to external repositories."
+                  : `+${prRewards.submittedXp} XP on PR open · +${REWARD_RULES.PR_MERGED_XP} XP & +${potentialTotalCoins} coins on merge${
+                      prRewards.starBonusXp > 0
+                        ? ` · +${prRewards.starBonusXp} star XP (${repoStars.toLocaleString()} stars)`
+                        : ""
+                    }`}
+              </p>
+            </div>
+          </div>
+          {repoStars > 0 && !isOwnRepo && (
+            <span className="shrink-0 rounded-lg border border-accent-emerald/35 bg-bg/70 px-2.5 py-1 font-mono text-[10px] font-semibold text-accent-emerald">
+              {repoStars.toLocaleString()} GitHub Stars
+            </span>
+          )}
+        </div>
 
         <div className="flex items-start gap-3 rounded-xl border border-accent-warm/40 bg-accent-warm/10 p-4 text-xs text-ink-secondary">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent-warm" />
