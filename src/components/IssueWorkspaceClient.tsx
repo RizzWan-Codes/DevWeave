@@ -19,6 +19,7 @@ import {
   Lock,
   MessageSquare,
   Sparkles,
+  Terminal,
   Users,
 } from "lucide-react";
 import type { IssueDetailData } from "@/lib/github/discovery";
@@ -28,6 +29,7 @@ import type {
 } from "@/lib/ai/intelligence";
 import type { UnlockedHintItem } from "@/lib/ai/hints";
 import type { BootDevRecommendation } from "@/lib/learning/bootdev";
+import type { DailyChallengeRecommendation } from "@/lib/learning/codecrafters";
 import type { HelpPostView } from "@/lib/help-types";
 import type { TrackedPullRequestDoc } from "@/lib/github/verify-pr";
 import { PrVerifierPanel } from "@/components/PrVerifierPanel";
@@ -39,6 +41,7 @@ interface IssueWorkspaceClientProps {
   initialAssessment: IssueAssessmentResult;
   initialSkillMatch: SkillMatchBreakdown;
   initialBootdev: BootDevRecommendation[];
+  initialCodeCrafters?: DailyChallengeRecommendation[];
   communityRationale: string | null;
   initialHints: UnlockedHintItem[];
   initialCoins: number | null;
@@ -69,6 +72,7 @@ export function IssueWorkspaceClient({
   initialAssessment,
   initialSkillMatch,
   initialBootdev,
+  initialCodeCrafters = [],
   communityRationale,
   initialHints,
   initialCoins,
@@ -552,8 +556,9 @@ export function IssueWorkspaceClient({
             )}
           </section>
 
-          {/* Boot.dev Personalized Learning */}
+          {/* Boot.dev & CodeCrafters Skill-Gap Learning */}
           {(initialBootdev.length > 0 ||
+            initialCodeCrafters.length > 0 ||
             initialSkillMatch.potentiallyMissing.length > 0) && (
             <section className="bento-card bento-tone-emerald p-6 space-y-4">
               <div className="flex items-center justify-between">
@@ -643,6 +648,54 @@ export function IssueWorkspaceClient({
                       Browse Boot.dev Catalog
                       <ArrowUpRight className="h-3 w-3" />
                     </a>
+                  </div>
+                </div>
+              )}
+
+              {initialCodeCrafters.length > 0 && (
+                <div className="border-t border-border-strong/50 pt-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Terminal className="h-4 w-4 text-[#8cb8ff]" />
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#8cb8ff]">
+                        Hands-On CodeCrafters Practice
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] text-ink-muted">
+                      Skill-Gap Challenge
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {initialCodeCrafters.map((challenge) => (
+                      <a
+                        key={challenge.id}
+                        href={challenge.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-xl border border-[#4f8ef7]/35 bg-bg/65 p-4 transition-colors hover:border-[#4f8ef7] flex flex-col justify-between gap-2"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-semibold text-ink">
+                              {challenge.title}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span className="rounded border border-border-strong bg-surface-subtle px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-secondary">
+                                {challenge.targetLanguage}
+                              </span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-[#8cb8ff]" />
+                            </div>
+                          </div>
+                          <p className="mt-1 text-xs text-ink-secondary">
+                            {challenge.summary}
+                          </p>
+                        </div>
+                        <p className="font-mono text-[10px] text-[#8cb8ff]">
+                          {challenge.matchReason}
+                        </p>
+                      </a>
+                    ))}
                   </div>
                 </div>
               )}

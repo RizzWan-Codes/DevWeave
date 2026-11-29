@@ -258,3 +258,94 @@ export function getDailyCodeCraftersChallenges(input: {
 
   return results;
 }
+
+/**
+ * Matches CodeCrafters challenges specifically to an issue's identified
+ * skill gaps and repository language (up to 2 hands-on builds).
+ */
+export function matchCodeCraftersForSkillGap(input: {
+  potentiallyMissing: string[];
+  partiallyFamiliar: string[];
+  requiredConcepts: string[];
+  repoLanguage?: string | null;
+}): DailyChallengeRecommendation[] {
+  const gaps = [
+    ...input.potentiallyMissing.map((g) => ({ term: g, weight: 3 })),
+    ...input.partiallyFamiliar.map((g) => ({ term: g, weight: 2 })),
+  ];
+  const pool =
+    gaps.length > 0
+      ? gaps
+      : input.requiredConcepts.map((c) => ({ term: c, weight: 1 }));
+
+  const repoLang = input.repoLanguage?.trim() ?? "";
+  const repoLangLower = repoLang.toLowerCase();
+
+  const scored = CODECRAFTERS_CATALOG.map((challenge) => {
+    const supportsRepoLang =
+      repoLangLower.length > 0 &&
+      challenge.supportedLanguages.some(
+        (l) => l.toLowerCase() === repoLangLower
+      );
+
+    let score = supportsRepoLang ? 20 : 0;
+    let matchedTerm = "";
+
+    for (const { term, weight } of pool) {
+      const lowerTerm = term.trim().toLowerCase();
+      if (!lowerTerm) continue;
+
+      const haystack = `${challenge.title} ${challenge.summary} ${challenge.profileTags.join(" ")} ${challenge.bootdevConcepts.join(" ")}`.toLowerCase();
+      const tokens = lowerTerm.split(/\s+/).filter((t) => t.length >= 3);
+      const hit =
+        haystack.includes(lowerTerm) ||
+        tokens.some((tok) => haystack.includes(tok));
+
+      if (hit) {
+        score += weight * 10;
+        if (!matchedTerm) {
+          matchedTerm = term;
+        }
+      }
+    }
+
+    return {
+      challenge,
+      score,
+      matchedTerm,
+      supportsRepoLang,
+    };
+  })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2);
+
+  return scored.map(({ challenge, matchedTerm, supportsRepoLang }) => {
+    const targetLanguage = supportsRepoLang
+      ? challenge.supportedLanguages.find(
+          (l) => l.toLowerCase() === repoLangLower
+        ) ?? challenge.supportedLanguages[0]
+      : pickTargetLanguage(
+          challenge,
+          input.requiredConcepts,
+          repoLang ? [repoLang] : []
+        );
+
+    const fallbackGap =
+      input.potentiallyMissing[0] ??
+      input.partiallyFamiliar[0] ??
+      input.requiredConcepts[0] ??
+      targetLanguage;
+
+    return {
+      id: challenge.id,
+      title: challenge.title,
+      url: challenge.url,
+      summary: challenge.summary,
+      targetLanguage,
+      source: "bootdev",
+      sourceLabel: "CodeCrafters Practice",
+      matchReason: `Practice skill gap: ${matchedTerm || fallbackGap}`,
+    };
+  });
+}

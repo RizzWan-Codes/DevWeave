@@ -10,6 +10,7 @@ import {
 } from "@/lib/ai/intelligence";
 import { ensureFirstFreeHint } from "@/lib/ai/hints";
 import { matchBootDevCourses } from "@/lib/learning/bootdev";
+import { matchCodeCraftersForSkillGap } from "@/lib/learning/codecrafters";
 import { enforceRateLimit, RATE_LIMIT_PRESETS } from "@/lib/rate-limit";
 
 const AnalyzeSchema = z.object({
@@ -60,6 +61,13 @@ export async function POST(request: Request) {
     repoLanguage: issue.repoContext?.language ?? null,
   });
 
+  const codecraftersChallenges = matchCodeCraftersForSkillGap({
+    potentiallyMissing: skillMatch.potentiallyMissing,
+    partiallyFamiliar: skillMatch.partiallyFamiliar,
+    requiredConcepts: assessment.requiredConcepts,
+    repoLanguage: issue.repoContext?.language ?? null,
+  });
+
   const communityRationale = profile
     ? buildCommunityMatchRationale({
         communityName: issue.associatedCommunity?.name ?? null,
@@ -76,6 +84,7 @@ export async function POST(request: Request) {
     assessment,
     skillMatch,
     bootdevRecommendations,
+    codecraftersChallenges,
     communityRationale,
     hints,
     remainingCoins: profile?.coins ?? null,

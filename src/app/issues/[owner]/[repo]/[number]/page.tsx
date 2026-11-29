@@ -16,6 +16,7 @@ import {
 } from "@/lib/ai/intelligence";
 import { ensureFirstFreeHint } from "@/lib/ai/hints";
 import { matchBootDevCourses } from "@/lib/learning/bootdev";
+import { matchCodeCraftersForSkillGap } from "@/lib/learning/codecrafters";
 import { listHelpPosts } from "@/lib/help";
 import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 
@@ -64,6 +65,13 @@ async function IssueDetailContent({ params }: IssuePageProps) {
     repoLanguage: issueData.repoContext?.language ?? null,
   });
 
+  const codecraftersChallenges = matchCodeCraftersForSkillGap({
+    potentiallyMissing: skillMatch.potentiallyMissing,
+    partiallyFamiliar: skillMatch.partiallyFamiliar,
+    requiredConcepts: assessment.requiredConcepts,
+    repoLanguage: issueData.repoContext?.language ?? null,
+  });
+
   const communityRationale = profile
     ? buildCommunityMatchRationale({
         communityName: issueData.associatedCommunity?.name ?? null,
@@ -98,6 +106,7 @@ async function IssueDetailContent({ params }: IssuePageProps) {
         initialAssessment={assessment}
         initialSkillMatch={skillMatch}
         initialBootdev={bootdevRecommendations}
+        initialCodeCrafters={codecraftersChallenges}
         communityRationale={communityRationale}
         initialHints={unlockedHints}
         initialCoins={profile?.coins ?? null}
