@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -686,6 +687,13 @@ export default function HomePage() {
       <footer className="border-t border-border bg-bg">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-5 py-8 sm:flex-row sm:items-center sm:px-8">
           <div className="flex items-center gap-3">
+            <Image
+              src="/logo.png"
+              alt="DevWeave logo"
+              width={28}
+              height={28}
+              className="h-7 w-7 rounded-md border border-border-strong object-cover"
+            />
             <span className="font-display text-sm font-semibold text-ink">
               DevWeave
             </span>

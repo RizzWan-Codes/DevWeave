@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 
@@ -16,9 +17,13 @@ export function Navbar({
     <header className="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
         <Link href="/" className="group flex items-center gap-3">
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-border-strong bg-surface font-mono text-xs font-bold tracking-tight text-accent transition-colors group-hover:border-accent">
-            DW
-          </span>
+          <Image
+            src="/logo.png"
+            alt="DevWeave logo"
+            width={36}
+            height={36}
+            className="h-9 w-9 rounded-lg border border-border-strong object-cover transition-colors group-hover:border-accent"
+          />
           <span className="font-display text-lg font-semibold tracking-tight text-ink">
             DevWeave
           </span>

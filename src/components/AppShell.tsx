@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -134,9 +135,13 @@ export function AppShell({
         {/* Brand + Mobile Close */}
         <div className="mb-5 flex items-center justify-between px-1">
           <Link href="/dashboard" className="flex items-center gap-2.5">
-            <span className="grid h-8 w-8 place-items-center rounded-lg border border-accent/50 bg-accent/15 font-mono text-xs font-bold text-accent">
-              DW
-            </span>
+            <Image
+              src="/logo.png"
+              alt="DevWeave logo"
+              width={36}
+              height={36}
+              className="h-9 w-9 rounded-lg border border-border-strong object-cover"
+            />
             <span className="font-display text-base font-semibold tracking-tight text-ink">
               DevWeave
             </span>
