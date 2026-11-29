@@ -17,7 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  calculatePrStarBonusXp,
+  calculatePrRewards,
   SELF_REPO_PR_XP,
 } from "@/lib/gamification";
 import type {
@@ -700,8 +700,16 @@ export function PrVerifierPanel({
                           <Star className="h-2.5 w-2.5 text-accent-warm" />
                           {pr.repoStars.toLocaleString()}
                           {pr.status === "MERGED" &&
-                          calculatePrStarBonusXp(pr.repoStars) > 0
-                            ? ` (+${calculatePrStarBonusXp(pr.repoStars)} star XP)`
+                          calculatePrRewards({
+                            isOwnRepo: false,
+                            repoStars: pr.repoStars,
+                          }).starBonusXp > 0
+                            ? ` (+${
+                                calculatePrRewards({
+                                  isOwnRepo: false,
+                                  repoStars: pr.repoStars,
+                                }).starBonusXp
+                              } star XP)`
                             : ""}
                         </span>
                       ) : null}

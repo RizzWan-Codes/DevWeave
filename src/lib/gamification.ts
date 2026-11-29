@@ -4,6 +4,7 @@
  * calculations across verification, ledger rewards, and UI display everywhere.
  */
 export const PR_XP_PER_STAR = 0.05;
+export const PR_MAX_TOTAL_XP = 500;
 export const SELF_REPO_PR_XP = 1;
 export const SELF_REPO_PR_COINS = 0;
 
@@ -43,6 +44,7 @@ export const REWARD_RULES = {
   PR_MERGED_XP: 180,
   PR_MERGED_COINS: 60,
   PR_XP_PER_STAR,
+  PR_MAX_TOTAL_XP,
   SELF_REPO_PR_XP,
   SELF_REPO_PR_COINS,
   HELPFUL_ANSWER_XP: 25,
@@ -72,10 +74,15 @@ export function calculatePrRewards(input: {
     };
   }
 
-  const starBonusXp = calculatePrStarBonusXp(input.repoStars);
+  const rawStarBonusXp = calculatePrStarBonusXp(input.repoStars);
+  const submittedXp = Math.min(REWARD_RULES.PR_SUBMITTED_XP, PR_MAX_TOTAL_XP);
+  const maxMergedXp = Math.max(0, PR_MAX_TOTAL_XP - submittedXp);
+  const mergedXp = Math.min(REWARD_RULES.PR_MERGED_XP + rawStarBonusXp, maxMergedXp);
+  const starBonusXp = Math.max(0, mergedXp - REWARD_RULES.PR_MERGED_XP);
+
   return {
-    submittedXp: REWARD_RULES.PR_SUBMITTED_XP,
-    mergedXp: REWARD_RULES.PR_MERGED_XP + starBonusXp,
+    submittedXp,
+    mergedXp,
     mergedCoins: REWARD_RULES.PR_MERGED_COINS,
     starBonusXp,
   };
