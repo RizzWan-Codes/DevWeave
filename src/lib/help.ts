@@ -361,6 +361,10 @@ export async function markHelpCommentHelpful(
       };
     }
 
+    // All Firestore transaction reads MUST run before any tx.set / tx.update writes
+    const authorRef = db.collection("profiles").doc(comment.authorId);
+    const authorSnap = !rewardSnap.exists ? await tx.get(authorRef) : null;
+
     const nextCount = (comment.helpfulCount ?? 0) + 1;
     const now = new Date().toISOString();
 
@@ -377,34 +381,30 @@ export async function markHelpCommentHelpful(
     });
 
     let rewardGranted = false;
-    if (!rewardSnap.exists) {
-      const authorRef = db.collection("profiles").doc(comment.authorId);
-      const authorSnap = await tx.get(authorRef);
-      if (authorSnap.exists) {
-        const author = authorSnap.data() as UserProfile;
-        const nextXp = (author.xp ?? 0) + REWARD_RULES.HELPFUL_ANSWER_XP;
-        const nextCoins =
-          (author.coins ?? 0) + REWARD_RULES.HELPFUL_ANSWER_COINS;
+    if (authorSnap && authorSnap.exists) {
+      const author = authorSnap.data() as UserProfile;
+      const nextXp = (author.xp ?? 0) + REWARD_RULES.HELPFUL_ANSWER_XP;
+      const nextCoins =
+        (author.coins ?? 0) + REWARD_RULES.HELPFUL_ANSWER_COINS;
 
-        tx.update(authorRef, {
-          xp: nextXp,
-          coins: nextCoins,
-          level: getLevelForXp(nextXp).name,
-          updatedAt: now,
-        });
+      tx.update(authorRef, {
+        xp: nextXp,
+        coins: nextCoins,
+        level: getLevelForXp(nextXp).name,
+        updatedAt: now,
+      });
 
-        tx.set(rewardRef, {
-          id: rewardId,
-          userId: comment.authorId,
-          eventType: "HELPFUL_ANSWER",
-          xpDelta: REWARD_RULES.HELPFUL_ANSWER_XP,
-          coinDelta: REWARD_RULES.HELPFUL_ANSWER_COINS,
-          idempotencyKey: rewardId,
-          metadata: { commentId, helpPostId: comment.helpPostId },
-          createdAt: now,
-        });
-        rewardGranted = true;
-      }
+      tx.set(rewardRef, {
+        id: rewardId,
+        userId: comment.authorId,
+        eventType: "HELPFUL_ANSWER",
+        xpDelta: REWARD_RULES.HELPFUL_ANSWER_XP,
+        coinDelta: REWARD_RULES.HELPFUL_ANSWER_COINS,
+        idempotencyKey: rewardId,
+        metadata: { commentId, helpPostId: comment.helpPostId },
+        createdAt: now,
+      });
+      rewardGranted = true;
     }
 
     return {
