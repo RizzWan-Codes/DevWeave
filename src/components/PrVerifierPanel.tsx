@@ -13,8 +13,13 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  Star,
   XCircle,
 } from "lucide-react";
+import {
+  calculatePrStarBonusXp,
+  SELF_REPO_PR_XP,
+} from "@/lib/gamification";
 import type {
   PullRequestReviewState,
   PullRequestStatus,
@@ -686,6 +691,20 @@ export function PrVerifierPanel({
                         <FolderGit2 className="h-2.5 w-2.5" />
                         {pr.repoFullName} #{pr.prNumber}
                       </Link>
+                      {pr.isOwnRepo ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                          Own Repo · {SELF_REPO_PR_XP} XP · 0 Coins
+                        </span>
+                      ) : typeof pr.repoStars === "number" ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+                          <Star className="h-2.5 w-2.5 text-accent-warm" />
+                          {pr.repoStars.toLocaleString()}
+                          {pr.status === "MERGED" &&
+                          calculatePrStarBonusXp(pr.repoStars) > 0
+                            ? ` (+${calculatePrStarBonusXp(pr.repoStars)} star XP)`
+                            : ""}
+                        </span>
+                      ) : null}
                     </div>
 
                     <a

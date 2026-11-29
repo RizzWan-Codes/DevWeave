@@ -1,7 +1,10 @@
 import "server-only";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { createGithubClient } from "@/lib/github/client";
-import { getLevelForXp, REWARD_RULES } from "@/lib/gamification";
+import {
+  calculatePrRewards,
+  getLevelForXp,
+} from "@/lib/gamification";
 import type { UserProfile } from "@/lib/profile";
 
 export type PullRequestStatus = "OPEN" | "CLOSED_UNMERGED" | "MERGED";
@@ -31,6 +34,9 @@ export interface TrackedPullRequestDoc {
   issueUrl: string | null;
   linkedIssues?: LinkedPrIssue[];
   status: PullRequestStatus;
+  isOwnRepo?: boolean;
+  repoStars?: number;
+  starBonusXp?: number;
   reviewState?: PullRequestReviewState;
   approvedBy?: string[];
   reviewedBy?: string[];
@@ -314,6 +320,20 @@ export async function verifyAndTrackPullRequest(
     prData.base?.repo?.full_name ?? `${parsedUrl.owner}/${parsedUrl.repo}`;
   const orgLogin =
     prData.base?.repo?.owner?.login ?? parsedUrl.owner;
+  const repoOwnerId = prData.base?.repo?.owner?.id
+    ? String(prData.base.repo.owner.id)
+    : null;
+  const repoOwnerLogin = orgLogin.toLowerCase();
+  const isOwnRepo = Boolean(
+    (profile.githubId && repoOwnerId && profile.githubId === repoOwnerId) ||
+      (normalizedProfileLogin && repoOwnerLogin === normalizedProfileLogin) ||
+      (prAuthorLogin && repoOwnerLogin === prAuthorLogin)
+  );
+  const repoStars =
+    typeof prData.base?.repo?.stargazers_count === "number"
+      ? prData.base.repo.stargazers_count
+      : 0;
+  const prRewards = calculatePrRewards({ isOwnRepo, repoStars });
 
   const rawIssueRefs = extractLinkedIssueRefs(
     prData.body,
@@ -393,40 +413,45 @@ export async function verifyAndTrackPullRequest(
     let successDelta = 0;
 
     if (!submitSnap.exists) {
-      xpAwarded += REWARD_RULES.PR_SUBMITTED_XP;
+      xpAwarded += prRewards.submittedXp;
       raisedDelta = 1;
       tx.set(submitLedgerRef, {
         id: submitLedgerId,
         userId,
         eventType: "PR_SUBMITTED",
-        xpDelta: REWARD_RULES.PR_SUBMITTED_XP,
+        xpDelta: prRewards.submittedXp,
         coinDelta: 0,
         idempotencyKey: submitLedgerId,
         metadata: {
           githubPrId,
           repoFullName: canonicalRepo,
           prNumber: prData.number,
+          isOwnRepo,
+          repoStars,
         },
         createdAt: now,
       });
     }
 
     if (status === "MERGED" && !mergeSnap.exists) {
-      xpAwarded += REWARD_RULES.PR_MERGED_XP;
-      coinsAwarded += REWARD_RULES.PR_MERGED_COINS;
+      xpAwarded += prRewards.mergedXp;
+      coinsAwarded += prRewards.mergedCoins;
       mergedDelta = 1;
       successDelta = 1;
       tx.set(mergeLedgerRef, {
         id: mergeLedgerId,
         userId,
         eventType: "PR_MERGED",
-        xpDelta: REWARD_RULES.PR_MERGED_XP,
-        coinDelta: REWARD_RULES.PR_MERGED_COINS,
+        xpDelta: prRewards.mergedXp,
+        coinDelta: prRewards.mergedCoins,
         idempotencyKey: mergeLedgerId,
         metadata: {
           githubPrId,
           repoFullName: canonicalRepo,
           prNumber: prData.number,
+          isOwnRepo,
+          repoStars,
+          starBonusXp: prRewards.starBonusXp,
         },
         createdAt: now,
       });
@@ -466,6 +491,9 @@ export async function verifyAndTrackPullRequest(
       issueUrl: resolvedIssueUrl,
       linkedIssues,
       status,
+      isOwnRepo,
+      repoStars,
+      starBonusXp: prRewards.starBonusXp,
       reviewState,
       approvedBy,
       reviewedBy,
@@ -479,17 +507,23 @@ export async function verifyAndTrackPullRequest(
 
     tx.set(prDocRef, prRecord, { merge: true });
 
+    const ownRepoNoteSuffix = isOwnRepo
+      ? " (Own repository: 1 XP, 0 coins — full rewards & star bonus apply on external repos.)"
+      : prRewards.starBonusXp > 0
+        ? ` (Includes +${prRewards.starBonusXp} XP from ${repoStars.toLocaleString()} repo stars.)`
+        : "";
+
     const note =
       status === "MERGED"
         ? xpAwarded > 0
-          ? `Verified merged PR on GitHub (+${xpAwarded} XP, +${coinsAwarded} coins).`
-          : "Verified merged PR on GitHub (already rewarded)."
+          ? `Verified merged PR on GitHub (+${xpAwarded} XP, +${coinsAwarded} coins).${ownRepoNoteSuffix}`
+          : `Verified merged PR on GitHub (already rewarded).${ownRepoNoteSuffix}`
         : status === "CLOSED_UNMERGED"
           ? "PR was closed without merge on GitHub — does not count as a successful contribution."
           : reviewState === "APPROVED"
             ? `PR approved by ${approvedBy.map((u) => `@${u}`).join(", ")} — awaiting merge.`
             : xpAwarded > 0
-              ? `Tracked open PR on GitHub (+${xpAwarded} participation XP). Merge reward unlocks once maintainer merges.`
+              ? `Tracked open PR on GitHub (+${xpAwarded} participation XP).${ownRepoNoteSuffix}`
               : "PR is currently open on GitHub. Updates automatically when reviewed or merged.";
 
     return {
@@ -589,7 +623,9 @@ export async function syncUserGithubPullRequests(
         pr.status === "OPEN" ||
         !pr.orgLogin ||
         pr.approvedBy === undefined ||
-        pr.linkedIssues === undefined
+        pr.linkedIssues === undefined ||
+        pr.isOwnRepo === undefined ||
+        pr.repoStars === undefined
       ) {
         urlSet.add(pr.prUrl);
       }

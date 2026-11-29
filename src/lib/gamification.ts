@@ -1,3 +1,12 @@
+/**
+ * Central PR reward configuration.
+ * Change `PR_XP_PER_STAR` (e.g., 0.05 -> 0.1) here to update star-based XP
+ * calculations across verification, ledger rewards, and UI display everywhere.
+ */
+export const PR_XP_PER_STAR = 0.05;
+export const SELF_REPO_PR_XP = 1;
+export const SELF_REPO_PR_COINS = 0;
+
 export interface LevelDefinition {
   name: string;
   minXp: number;
@@ -33,10 +42,44 @@ export const REWARD_RULES = {
   PR_SUBMITTED_XP: 30,
   PR_MERGED_XP: 180,
   PR_MERGED_COINS: 60,
+  PR_XP_PER_STAR,
+  SELF_REPO_PR_XP,
+  SELF_REPO_PR_COINS,
   HELPFUL_ANSWER_XP: 25,
   HELPFUL_ANSWER_COINS: 10,
   EXTRA_HINT_COST_COINS: 15,
 } as const;
+
+export function calculatePrStarBonusXp(repoStars: number): number {
+  return Math.floor(Math.max(0, repoStars) * PR_XP_PER_STAR);
+}
+
+export function calculatePrRewards(input: {
+  isOwnRepo: boolean;
+  repoStars: number;
+}): {
+  submittedXp: number;
+  mergedXp: number;
+  mergedCoins: number;
+  starBonusXp: number;
+} {
+  if (input.isOwnRepo) {
+    return {
+      submittedXp: SELF_REPO_PR_XP,
+      mergedXp: 0,
+      mergedCoins: SELF_REPO_PR_COINS,
+      starBonusXp: 0,
+    };
+  }
+
+  const starBonusXp = calculatePrStarBonusXp(input.repoStars);
+  return {
+    submittedXp: REWARD_RULES.PR_SUBMITTED_XP,
+    mergedXp: REWARD_RULES.PR_MERGED_XP + starBonusXp,
+    mergedCoins: REWARD_RULES.PR_MERGED_COINS,
+    starBonusXp,
+  };
+}
 
 export function getLevelForXp(xp: number): LevelDefinition {
   let current = LEVEL_DEFINITIONS[0];
