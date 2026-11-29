@@ -19,10 +19,7 @@ import { ensureProfileForAuthUser } from "@/lib/profile";
 import { buildPersonalizedRecommendations } from "@/lib/catalog";
 import { getDailyCodeCraftersChallenges } from "@/lib/learning/codecrafters";
 import { getNextLevelProgress } from "@/lib/gamification";
-import {
-  autoSyncUserGithubPullRequests,
-  listUserTrackedPullRequests,
-} from "@/lib/github/verify-pr";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 import {
   listCommunitiesWithStats,
   listDiscoverableContributors,
@@ -35,24 +32,17 @@ async function DashboardWorkspace() {
     redirect("/login?next=/dashboard");
   }
 
-  let profile = await ensureProfileForAuthUser(user);
+  const [profile, communities, discoverableContributors, trackedPullRequests] =
+    await Promise.all([
+      ensureProfileForAuthUser(user),
+      listCommunitiesWithStats(user.uid),
+      listDiscoverableContributors(user.uid),
+      listUserTrackedPullRequests(user.uid),
+    ]);
+
   if (!profile || !profile.onboardingCompleted) {
     redirect("/onboarding");
   }
-
-  if (profile.githubUsername) {
-    const synced = await autoSyncUserGithubPullRequests(profile.id);
-    if (synced) {
-      profile = (await ensureProfileForAuthUser(user)) ?? profile;
-    }
-  }
-
-  const [communities, discoverableContributors, trackedPullRequests] =
-    await Promise.all([
-      listCommunitiesWithStats(profile.id),
-      listDiscoverableContributors(profile.id),
-      listUserTrackedPullRequests(profile.id),
-    ]);
 
   const joinedCommunities = communities.filter((c) => c.isJoined);
   const recommendations = buildPersonalizedRecommendations({

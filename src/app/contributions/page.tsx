@@ -14,10 +14,7 @@ import { AppShell } from "@/components/AppShell";
 import { PrVerifierPanel } from "@/components/PrVerifierPanel";
 import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
-import {
-  autoSyncUserGithubPullRequests,
-  listUserTrackedPullRequests,
-} from "@/lib/github/verify-pr";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 
 async function ContributionsContent() {
   await connection();
@@ -26,16 +23,9 @@ async function ContributionsContent() {
     redirect("/login?next=/contributions");
   }
 
-  let profile = await ensureProfileForAuthUser(user);
+  const profile = await ensureProfileForAuthUser(user);
   if (!profile || !profile.onboardingCompleted) {
     redirect("/onboarding");
-  }
-
-  if (profile.githubUsername) {
-    const synced = await autoSyncUserGithubPullRequests(profile.id);
-    if (synced) {
-      profile = (await ensureProfileForAuthUser(user)) ?? profile;
-    }
   }
 
   const trackedPullRequests = await listUserTrackedPullRequests(profile.id);

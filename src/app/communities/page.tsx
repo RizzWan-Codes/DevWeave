@@ -9,8 +9,10 @@ import { listCommunitiesWithStats } from "@/lib/communities";
 
 async function CommunitiesContent() {
   const user = await getSessionUser();
-  const profile = user ? await ensureProfileForAuthUser(user) : null;
-  const communities = await listCommunitiesWithStats(profile?.id ?? null);
+  const [profile, communities] = await Promise.all([
+    user ? ensureProfileForAuthUser(user) : Promise.resolve(null),
+    listCommunitiesWithStats(user?.uid ?? null),
+  ]);
 
   if (profile) {
     return (

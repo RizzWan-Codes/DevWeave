@@ -10,13 +10,14 @@ import { searchGitHubIssues } from "@/lib/github/discovery";
 
 async function DiscoverContent() {
   await connection();
-  const user = await getSessionUser();
+  const [user, initialSearch] = await Promise.all([
+    getSessionUser(),
+    searchGitHubIssues({
+      difficulty: "beginner",
+      sort: "updated",
+    }),
+  ]);
   const profile = user ? await ensureProfileForAuthUser(user) : null;
-
-  const initialSearch = await searchGitHubIssues({
-    difficulty: "beginner",
-    sort: "updated",
-  });
 
   const client = (
     <DiscoverClient

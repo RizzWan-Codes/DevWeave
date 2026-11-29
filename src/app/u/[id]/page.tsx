@@ -24,10 +24,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { ensureProfileForAuthUser } from "@/lib/profile";
 import { getContributorProfileView } from "@/lib/communities";
 import { getNextLevelProgress } from "@/lib/gamification";
-import {
-  autoSyncUserGithubPullRequests,
-  listUserTrackedPullRequests,
-} from "@/lib/github/verify-pr";
+import { listUserTrackedPullRequests } from "@/lib/github/verify-pr";
 
 interface ProfilePageProps {
   params: Promise<{ id: string }>;
@@ -37,24 +34,18 @@ async function ProfileContent({ params }: ProfilePageProps) {
   await connection();
   const { id } = await params;
   const sessionUser = await getSessionUser();
-  let viewerProfile = sessionUser
-    ? await ensureProfileForAuthUser(sessionUser)
-    : null;
+  const [viewerProfile, data, rawTrackedPullRequests] = await Promise.all([
+    sessionUser ? ensureProfileForAuthUser(sessionUser) : Promise.resolve(null),
+    getContributorProfileView(id, sessionUser?.uid ?? null),
+    listUserTrackedPullRequests(id),
+  ]);
 
-  if (viewerProfile?.id === id && viewerProfile.githubUsername) {
-    const synced = await autoSyncUserGithubPullRequests(viewerProfile.id);
-    if (synced && sessionUser) {
-      viewerProfile = (await ensureProfileForAuthUser(sessionUser)) ?? viewerProfile;
-    }
-  }
-
-  const data = await getContributorProfileView(id, viewerProfile?.id ?? null);
   if (!data) {
     notFound();
   }
 
   const trackedPullRequests = !data.isHiddenToViewer
-    ? await listUserTrackedPullRequests(id)
+    ? rawTrackedPullRequests
     : [];
 
   const levelProgress = getNextLevelProgress(data.xp);

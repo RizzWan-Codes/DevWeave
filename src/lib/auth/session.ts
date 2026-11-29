@@ -28,7 +28,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   try {
     await connection();
-    const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
+    const decoded = await adminAuth.verifySessionCookie(sessionCookie, false);
     const firebaseSignInProvider = decoded.firebase?.sign_in_provider;
     const githubIdentities = decoded.firebase?.identities?.["github.com"] as
       | string[]

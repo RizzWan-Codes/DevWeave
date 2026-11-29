@@ -154,9 +154,16 @@ export function PrVerifierPanel({
   React.useEffect(() => {
     if (!canEdit || !effectiveGithub) return;
 
-    function handleFocus() {
+    function triggerBackgroundSync() {
       const now = Date.now();
-      if (now - lastFocusSyncRef.current < 45_000) return;
+      try {
+        const lastRaw = window.sessionStorage.getItem("dw_last_pr_auto_sync");
+        const lastTs = lastRaw ? Number.parseInt(lastRaw, 10) : 0;
+        if (now - lastTs < 60_000) return;
+        window.sessionStorage.setItem("dw_last_pr_auto_sync", String(now));
+      } catch {
+        if (now - lastFocusSyncRef.current < 60_000) return;
+      }
       lastFocusSyncRef.current = now;
 
       void fetch("/api/prs/verify", {
@@ -173,8 +180,10 @@ export function PrVerifierPanel({
         .catch(() => {});
     }
 
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
+    // Non-blocking auto-sync right after page renders, plus when tab regains focus
+    triggerBackgroundSync();
+    window.addEventListener("focus", triggerBackgroundSync);
+    return () => window.removeEventListener("focus", triggerBackgroundSync);
   }, [canEdit, effectiveGithub, router]);
 
   const pullRequests = React.useMemo(() => {

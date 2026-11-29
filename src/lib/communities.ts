@@ -226,16 +226,24 @@ const SEED_RESOURCES: Array<Omit<CommunityResourceDoc, "id">> = [
   },
 ];
 
+let communitiesSeededVerified = false;
+let pendingSeedPromise: Promise<void> | null = null;
+
 export async function ensureCommunitiesSeeded(): Promise<void> {
+  if (communitiesSeededVerified) return;
+  if (pendingSeedPromise) return pendingSeedPromise;
+
   const db = getAdminDb();
   if (!db) return;
 
-  const metaRef = db.collection("communities").doc("_seed_v1");
-  const cleanupRef = db.collection("communities").doc("_cleanup_mentors_v2");
-  const [metaSnap, cleanupSnap] = await Promise.all([
-    metaRef.get(),
-    cleanupRef.get(),
-  ]);
+  pendingSeedPromise = (async () => {
+    try {
+      const metaRef = db.collection("communities").doc("_seed_v1");
+      const cleanupRef = db.collection("communities").doc("_cleanup_mentors_v2");
+      const [metaSnap, cleanupSnap] = await Promise.all([
+        metaRef.get(),
+        cleanupRef.get(),
+      ]);
 
   if (!metaSnap.exists) {
     const batch = db.batch();
@@ -315,6 +323,13 @@ export async function ensureCommunitiesSeeded(): Promise<void> {
     batch.set(cleanupRef, { cleanedAt: new Date().toISOString() });
     await batch.commit();
   }
+      communitiesSeededVerified = true;
+    } finally {
+      pendingSeedPromise = null;
+    }
+  })();
+
+  return pendingSeedPromise;
 }
 
 async function fetchProfilesMap(
